@@ -41,3 +41,13 @@
 - `GET /api/code/history`：当前用户最近 100 条运行记录。
 
 此接口使用异步提交和 token 轮询。必须由学校单独部署和安全加固 Judge0 CE，配置执行节点 URL、认证令牌和各语言 ID；语言 ID 不在应用中硬编码。此接口用于交互式运行，暂不等同于考试隐藏测试点自动评分。
+
+## MySQL Lab 独立数据库实训
+- `GET /api/mysql-lab/status`：查询独立实验数据库是否配置。
+- `GET /api/mysql-lab/current`：获取当前用户的个人实验环境。
+- `POST /api/mysql-lab`：创建个人实验环境，body 可传 `{"dataset":"SCHOOL"}` 或 `{"dataset":"EMPTY"}`。
+- `POST /api/mysql-lab/{id}/execute`：执行一条 SQL，body 为 `{"sql":"SELECT ..."}`。
+- `POST /api/mysql-lab/{id}/reset`：重置个人数据库并恢复初始示例数据。
+- `DELETE /api/mysql-lab/{id}`：关闭并删除个人实验数据库。
+
+默认 SCHOOL 数据集含 students、courses、scores 三张关联表。每名用户有独立 schema 和仅对该 schema 授权的数据库账号；密码由服务端 HMAC 派生，不返回浏览器。执行设有 SQL 超时、返回行数和字段长度限制。MySQL Lab 必须使用独立 mysql-lab 服务，严禁指向平台业务数据库。
