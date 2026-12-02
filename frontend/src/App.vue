@@ -475,7 +475,7 @@ async function refreshCodeResult(continuePolling=false){
     ideRunning.value=pending
   }catch(e){ideStatus.value=errorText(e);ideRunning.value=false;if(continuePolling)notifyError(e)}
 }
-function onMenu(key:string){
+async function onMenu(key:string){
   activeMenu.value=key
   if(key==='courses')loadCourses()
   if(key==='classes'){await loadClasses();await loadClassStudents()}
