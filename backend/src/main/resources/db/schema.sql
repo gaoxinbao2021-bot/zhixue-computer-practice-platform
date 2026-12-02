@@ -77,3 +77,11 @@ CREATE TABLE IF NOT EXISTS exam_student_answer (
  CONSTRAINT fk_answer_attempt FOREIGN KEY(attempt_id) REFERENCES exam_attempt(id) ON DELETE CASCADE,
  CONSTRAINT fk_answer_question FOREIGN KEY(paper_question_id) REFERENCES exam_paper_question(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS code_submission (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT, user_id BIGINT NOT NULL, language VARCHAR(30) NOT NULL,
+ source_code LONGTEXT NOT NULL, stdin LONGTEXT, judge_token VARCHAR(100) NOT NULL UNIQUE,
+ status VARCHAR(40) NOT NULL DEFAULT 'QUEUED', result_json JSON NULL,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ INDEX idx_code_user_created(user_id,created_at),
+ CONSTRAINT fk_code_user FOREIGN KEY(user_id) REFERENCES sys_user(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
