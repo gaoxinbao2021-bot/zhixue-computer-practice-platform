@@ -1,18 +1,14 @@
 # 智学·计算机专业实训平台
 
-V1.0 工程开发仓库。当前后端基线固定为 **Java 21 + Spring Boot 3.5.16**，数据库 MySQL 8.4，缓存 Redis，前端 Vue 3 + TypeScript。
+V1.0 工程仓库。技术基线固定为 **Java 21 + Spring Boot 3.5.16 + MyBatis-Plus + MySQL 8.4**，Redis 预留。
 
-## 当前交付范围
-- Spring Boot 后端模块骨架及 REST API
-- 登录认证、角色权限基础能力
-- 课程、题库、标签管理
-- 手动组卷、考试发布、学生答题、客观题自动评分
-- 成绩查询与基础统计
-- Docker Compose 部署基础设施
-- 编程评测和 MySQL Lab 的服务接口边界（执行沙箱需单独部署配置）
+## 本次基础工程交付
+JWT 登录、课程、题库与多标签、手动组卷、考试发布、学生答题、客观题自动评分、主观题人工阅卷、成绩公布及基础成绩统计；附 MySQL 初始化脚本与 Docker Compose。
 
-## 开发状态
-此仓库按可运行的分阶段交付推进。任何标注为“适配器/待配置”的功能不会被描述为已经具备真实沙箱执行能力。
+**当前限制：** 完整 Vue 前端尚未提交；C/C++/Java/Python/C# 执行沙箱、SQL Lab 与命令隔离执行尚未集成。相关题型暂进入待人工阅卷，不在业务服务器直接执行学生代码。
 
-## 快速启动
-详见 `docs/DEPLOYMENT.md`。首个工程提交完成后补齐服务端、前端和数据库迁移文件。
+- 部署：[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
+- API：[docs/API.md](docs/API.md)
+- 状态：[docs/ROADMAP.md](docs/ROADMAP.md)
+
+使用前复制 `.env.example` 为 `.env` 并替换所有示例密码与 JWT 密钥。
