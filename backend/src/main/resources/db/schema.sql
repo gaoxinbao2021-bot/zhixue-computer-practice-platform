@@ -85,3 +85,17 @@ CREATE TABLE IF NOT EXISTS code_submission (
  INDEX idx_code_user_created(user_id,created_at),
  CONSTRAINT fk_code_user FOREIGN KEY(user_id) REFERENCES sys_user(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS mysql_lab_environment (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT,
+ user_id BIGINT NOT NULL,
+ session_key CHAR(32) NOT NULL UNIQUE,
+ schema_name VARCHAR(64) NOT NULL UNIQUE,
+ db_username VARCHAR(64) NOT NULL UNIQUE,
+ dataset VARCHAR(30) NOT NULL DEFAULT 'SCHOOL',
+ status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ last_active_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ INDEX idx_lab_user_status(user_id,status),
+ CONSTRAINT fk_lab_user FOREIGN KEY(user_id) REFERENCES sys_user(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
