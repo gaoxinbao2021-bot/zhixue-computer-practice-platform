@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -27,6 +28,7 @@ public class ExamController {
   this.exams=exams;this.papers=papers;this.attempts=attempts;this.items=items;this.examClasses=examClasses;this.classes=classes;
  }
  @PostMapping
+ @Transactional
  @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
  public Exam create(@Valid @RequestBody ExamRequest req,@AuthenticationPrincipal UserPrincipal user){
   ExamPaper paper=papers.selectById(req.paperId());
