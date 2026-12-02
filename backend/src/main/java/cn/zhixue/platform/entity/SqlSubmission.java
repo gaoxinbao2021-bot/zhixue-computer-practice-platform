@@ -1,0 +1,22 @@
+package cn.zhixue.platform.entity;
+
+import com.baomidou.mybatisplus.annotation.*;
+import lombok.Data;
+import java.time.LocalDateTime;
+
+@Data
+@TableName("sql_submission")
+public class SqlSubmission {
+    @TableId(type = IdType.AUTO) private Long id;
+    private Long attemptId;
+    private Long paperQuestionId;
+    private Long userId;
+    private String sourceSql;
+    private String status;
+    private Integer score;
+    private Integer maxScore;
+    private Integer passedCases;
+    private Integer totalCases;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+}

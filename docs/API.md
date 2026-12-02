@@ -33,7 +33,7 @@
 - `GET /api/exams/{id}/analysis`：教师查询基础统计。
 
 ## 自动评分边界
-自动评分覆盖单选、多选、判断和精确匹配填空；V1.0 D2 已增加 C、C++、Java、Python、C# 程序设计题的 Judge0 隐藏测试点自动评测与分数回写。SQL、存储过程/函数/触发器、命令题和简答题仍进入教师人工阅卷。学生代码只提交到独立 Judge0 执行节点，不在业务容器内执行。
+自动评分覆盖单选、多选、判断、填空；V1.0 D2 增加 C/C++/Java/Python/C# 程序题 Judge0 隐藏测试点评测，V1.0 D3 增加 SELECT、DML、DDL、存储过程、函数和触发器类 SQL 题的独立 MySQL 自动评测。命令题和简答题仍进入教师人工阅卷。学生代码和 SQL 均不会在业务容器或平台业务数据库中直接执行。
 ## 在线编程运行（Judge0 适配器）
 - `GET /api/code/languages`：返回已配置的语言键和 Judge0 language ID。
 - `POST /api/code/submissions`：提交代码，参数为 `language`、`sourceCode`、`stdin`，返回本地 submissionId 和执行节点 token。
@@ -79,3 +79,18 @@
 程序题必须先配置至少一个测试点才能组卷。组卷时测试点输入、期望输出、权重及隐藏属性会复制到 `exam_program_test_case`，后续修改题库测试点不会改变已创建试卷的判题标准。每个测试点通过独立 Judge0 异步任务执行；比较规则为统一换行符后忽略输出首尾空白、保留中间空格。按权重将整道题分值分配到各测试点，所有测试点得分之和不超过且精确覆盖题目满分。每次提交状态为 QUEUED/RUNNING/GRADED；完成后自动更新答题记录与答卷最终分数。交卷时若测试任务尚未完成，答卷保持待处理状态，后台完成后自动结算；程序设计题不会进入教师手工评分。
 
 学生 API 仅返回运行状态、通过测试点数量及得分，不返回隐藏测试输入、期望输出、标准输出和执行节点令牌。教师配置接口仅允许题目创建者或管理员操作。新安装执行最新 `schema.sql`；已有数据库升级前先备份并执行 `V1_0_5__program_auto_evaluation.sql`。
+
+
+## V1.0 D3 SQL 与数据库编程自动评测
+- `GET /api/questions/{questionId}/sql-test-cases`：题目创建者或管理员查询 SQL 题测试点。
+- `PUT /api/questions/{questionId}/sql-test-cases`：替换 SQL 测试点，body 为 `{"items":[{"setupSql":"CREATE TABLE t(id INT); INSERT INTO t VALUES(1);","validationSql":"SELECT id FROM t ORDER BY id","expectedResultJson":"[[1]]","weight":1,"hidden":true}]}`。最多20个测试点，期望结果必须是 JSON 二维数组。
+- `POST /api/attempts/{attemptId}/sql-submissions`：学生提交 SQL 脚本，body 为 `{"paperQuestionId":12,"sourceSql":"SELECT ..."}`。
+- `GET /api/attempts/{attemptId}/sql-submissions/latest?paperQuestionId={id}`：恢复答题时读取最近一次评测摘要。
+- `GET /api/sql-submissions/{submissionId}`：提交人或该考试教师/管理员查询摘要。
+- `GET /api/sql-submissions/{submissionId}/cases`：教师/管理员查看逐测试点结果与标准结果，不对学生开放。
+
+SQL 测试点由初始化脚本、验证 SELECT/WITH 查询、期望结果 JSON、权重和隐藏属性组成。每个测试点都会在独立 MySQL Lab 服务上创建一个全新 schema 和随机临时用户；按顺序执行初始化 SQL、学生 SQL、多列/多行验证查询，最后销毁 schema 和用户。验证结果按行列顺序比较，数字按数值比较（忽略小数位格式差异）。SQL 题必须先配置测试点才能组卷，测试点内容会复制到试卷快照表。
+
+临时用户仅获得该 schema 内 SELECT/INSERT/UPDATE/DELETE、建表/改表/删表、索引、视图查看、创建/执行/修改存储过程与函数、触发器等所需权限；不授予 FILE、全局管理、用户授权、事件调度等权限。学生端只返回提交状态、通过用例数和分数，不返回隐藏测试数据或验证查询结果。脚本支持多条语句及 MySQL 客户端 `DELIMITER` 语法。默认每测试点最多15秒、每脚本最多80条语句、最多20个测试点、最多5万字符；结果集行数和字段长度沿用 MySQL Lab 限制。
+
+存量数据库升级先备份，再执行 `V1_0_6__sql_auto_evaluation.sql`。D3 使用独立 MySQL Lab 服务，务必保持该容器与业务 MySQL 分离，且不要把其 root 凭据传给学生端。

@@ -29,11 +29,12 @@ public class AttemptController {
  private final ObjectiveAnswerMatcher answerMatcher;
  private final ExamAccessService examAccess;
  private final ProgramSubmissionMapper programSubmissions;
+ private final SqlSubmissionMapper sqlSubmissions;
 
  public AttemptController(ExamMapper exams,ExamAttemptMapper attempts,ExamPaperMapper papers,
-   PaperQuestionMapper paperQuestions,ExamAnswerMapper answers,ExamClassMapper examClasses,ObjectiveAnswerMatcher answerMatcher,ExamAccessService examAccess,ProgramSubmissionMapper programSubmissions){
+   PaperQuestionMapper paperQuestions,ExamAnswerMapper answers,ExamClassMapper examClasses,ObjectiveAnswerMatcher answerMatcher,ExamAccessService examAccess,ProgramSubmissionMapper programSubmissions,SqlSubmissionMapper sqlSubmissions){
   this.exams=exams;this.attempts=attempts;this.papers=papers;this.paperQuestions=paperQuestions;
-  this.answers=answers;this.examClasses=examClasses;this.answerMatcher=answerMatcher;this.examAccess=examAccess;this.programSubmissions=programSubmissions;
+  this.answers=answers;this.examClasses=examClasses;this.answerMatcher=answerMatcher;this.examAccess=examAccess;this.programSubmissions=programSubmissions;this.sqlSubmissions=sqlSubmissions;
  }
 
  @PostMapping("/exams/{examId}/start")
@@ -115,6 +116,18 @@ public class AttemptController {
     if(programAnswer!=null){programAnswer.setManualPending(evaluating);answers.updateById(programAnswer);}
     if(evaluating)manualPending=true;
     objective+=score;
+   }else if("SQL".equals(q.getSnapshotType())){
+    SqlSubmission latest=sqlSubmissions.selectOne(new LambdaQueryWrapper<SqlSubmission>()
+     .eq(SqlSubmission::getAttemptId,attempt.getId()).eq(SqlSubmission::getPaperQuestionId,q.getId())
+     .orderByDesc(SqlSubmission::getId).last("LIMIT 1"));
+    boolean evaluating=latest!=null && !Set.of("GRADED","FAILED").contains(latest.getStatus());
+    score=latest==null||evaluating?0:(latest.getScore()==null?0:latest.getScore());
+    persistAnswer(attempt.getId(),q.getId(),given,score,null);
+    ExamAnswer sqlAnswer=answers.selectOne(new LambdaQueryWrapper<ExamAnswer>()
+     .eq(ExamAnswer::getAttemptId,attempt.getId()).eq(ExamAnswer::getPaperQuestionId,q.getId()));
+    if(sqlAnswer!=null){sqlAnswer.setManualPending(evaluating);answers.updateById(sqlAnswer);}
+    if(evaluating)manualPending=true;
+    objective+=score;
    }else{
     persistAnswer(attempt.getId(),q.getId(),given,auto?score:0,auto?correct:null);
     if(auto)objective+=score;else manualPending=true;
@@ -139,7 +152,7 @@ public class AttemptController {
    if(Boolean.TRUE.equals(answer.getManualPending())){
     PaperQuestion pq=paperQuestions.selectById(answer.getPaperQuestionId());
     // Program answers remain pending until the asynchronous Judge0 worker writes their score.
-    if(pq!=null && "PROGRAM".equals(pq.getSnapshotType()))continue;
+    if(pq!=null && ("PROGRAM".equals(pq.getSnapshotType()) || "SQL".equals(pq.getSnapshotType())))continue;
     Integer score=req.scores().get(answer.getId());
     if(score==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"缺少主观题评分，answerId="+answer.getId());
     if(pq==null || score<0||score>pq.getScore())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"评分超出题目分值");

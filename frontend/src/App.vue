@@ -16,6 +16,7 @@ type GradeAnswer = { answerId:number; paperQuestionId:number; title:string; type
 type CodeLanguage = { key:string; languageId:string }
 type CodeResult = { submissionId:number; status:string; language:string; stdout?:string; stderr?:string; compileOutput?:string; message?:string; time?:number; memory?:number }
 type ProgramSubmissionView = { submissionId:number; status:string; language:string; score:number; maxScore:number; passedCases:number; totalCases:number; createdAt:string; updatedAt:string }
+type SqlSubmissionView = { submissionId:number; status:string; score:number; maxScore:number; passedCases:number; totalCases:number; createdAt:string; updatedAt:string }
 type MysqlLabEnvironment = { id:number; dataset:string; status:string; createdAt:string; lastActiveAt:string }
 type MysqlLabResult = { statementType:string; columns:string[]; rows:Record<string,unknown>[]; affectedRows?:number; elapsedMs:number; truncated:boolean }
 
@@ -46,6 +47,11 @@ const programPollTimers = new Map<number,ReturnType<typeof setTimeout>>()
 const programCaseDialogVisible = ref(false)
 const programCaseQuestion = ref<Question | null>(null)
 const programCases = ref<any[]>([])
+const sqlSubmissions = reactive<Record<number,SqlSubmissionView>>({})
+const sqlPollTimers = new Map<number,ReturnType<typeof setTimeout>>()
+const sqlCaseDialogVisible = ref(false)
+const sqlCaseQuestion = ref<Question | null>(null)
+const sqlCases = ref<any[]>([])
 const autosaveStatus = ref('尚未开始作答')
 let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
 const lastResult = ref<any>(null)
@@ -182,6 +188,7 @@ async function createQuestion(){
     const {data}=await api.post('/questions',questionForm)
     ElMessage.success('题目已加入题库');questionForm.title='';await loadQuestions()
     if(data.type==='PROGRAM')await openProgramCases(data)
+    if(data.type==='SQL')await openSqlCases(data)
   }catch(e:any){if(e instanceof SyntaxError)ElMessage.error('选项和答案必须填写合法 JSON，例如单选答案填写 "A"（含双引号）');else notifyError(e)}
 }
 async function openProgramCases(question:Question){
@@ -210,6 +217,35 @@ async function saveProgramCases(){
     programCaseDialogVisible.value=false
     ElMessage.success('程序测试点已保存。新组建的试卷将固定保存这些测试点。')
   }catch(e){notifyError(e)}
+}
+async function openSqlCases(question:Question){
+  sqlCaseQuestion.value=question
+  try{
+    const {data}=await api.get(`/questions/${question.id}/sql-test-cases`)
+    sqlCases.value=(data || []).map((x:any)=>({...x}))
+  }catch(e){notifyError(e);sqlCases.value=[]}
+  if(!sqlCases.value.length)sqlCases.value=[{setupSql:'',validationSql:'SELECT COUNT(*) AS total FROM demo_table',expectedResultJson:'[[0]]',weight:1,hidden:true}]
+  sqlCaseDialogVisible.value=true
+}
+function addSqlCase(){
+  sqlCases.value.push({setupSql:'',validationSql:'SELECT COUNT(*) AS total FROM demo_table',expectedResultJson:'[[0]]',weight:1,hidden:true})
+}
+function removeSqlCase(index:number){
+  sqlCases.value.splice(index,1)
+}
+async function saveSqlCases(){
+  if(!sqlCaseQuestion.value)return
+  try{
+    if(!sqlCases.value.length)throw new Error('至少配置一个 SQL 测试点')
+    const items=sqlCases.value.map(x=>{
+      JSON.parse(x.expectedResultJson || '[]')
+      return {setupSql:x.setupSql || '',validationSql:x.validationSql,expectedResultJson:x.expectedResultJson,weight:Number(x.weight || 1),hidden:Boolean(x.hidden)}
+    })
+    const {data}=await api.put(`/questions/${sqlCaseQuestion.value.id}/sql-test-cases`,{items})
+    sqlCases.value=data
+    sqlCaseDialogVisible.value=false
+    ElMessage.success('SQL 测试点已保存。新建试卷时将固定保存测试数据和标准结果。')
+  }catch(e:any){if(e instanceof SyntaxError)ElMessage.error('期望结果必须填写合法 JSON 二维数组，例如 [[1,"张三"],[2,"李四"]]');else notifyError(e)}
 }
 async function loadPapers(){const {data}=await api.get('/papers');papers.value=data}
 function onPaperSelectionChange(rows:Question[]){paperForm.questionIds=rows.map(r=>r.id)}
@@ -256,6 +292,17 @@ async function startExam(exam:Exam){
         }catch(e){notifyError(e)}
       }
     }
+    Object.keys(sqlSubmissions).forEach(k=>delete sqlSubmissions[Number(k)])
+    const sqlQuestions=(data.questions || []).filter((q:PaperQuestion)=>q.type==='SQL')
+    for(const q of sqlQuestions){
+      try{
+        const latest=await api.get(`/attempts/${data.attemptId}/sql-submissions/latest`,{params:{paperQuestionId:q.id}})
+        if(latest.data){
+          sqlSubmissions[q.id]=latest.data
+          if(!['GRADED','FAILED'].includes(latest.data.status))scheduleSqlPoll(q.id,latest.data.submissionId)
+        }
+      }catch(e){notifyError(e)}
+    }
   }catch(e){notifyError(e)}
 }
 async function loadQuestionsForAttempt(examId:number){
@@ -276,7 +323,7 @@ watch(answers,()=>{
   if(autoSaveTimer)clearTimeout(autoSaveTimer)
   autoSaveTimer=setTimeout(()=>saveExamAnswers(false),1200)
 },{deep:true})
-onBeforeUnmount(()=>{if(autoSaveTimer)clearTimeout(autoSaveTimer);for(const timer of programPollTimers.values())clearTimeout(timer);programPollTimers.clear();disposeIdeEditor();disposeMysqlLabEditor()})
+onBeforeUnmount(()=>{if(autoSaveTimer)clearTimeout(autoSaveTimer);for(const timer of programPollTimers.values())clearTimeout(timer);programPollTimers.clear();for(const timer of sqlPollTimers.values())clearTimeout(timer);sqlPollTimers.clear();disposeIdeEditor();disposeMysqlLabEditor()})
 async function submitExam(){
   if(!currentExam.value)return
   try{
@@ -285,9 +332,12 @@ async function submitExam(){
     const {data}=await api.post(`/exams/${currentExam.value.id}/submit`,{answers})
     lastResult.value=data;currentExam.value=null;attemptId.value=null
     const waiting=Object.values(programSubmissions).some(x=>!['GRADED','FAILED'].includes(x.status))
-    ElMessage.success(waiting?'已交卷，程序设计题正在后台自动评测':'已交卷，自动评分完成；如有主观题请等待教师阅卷')
+      || Object.values(sqlSubmissions).some(x=>!['GRADED','FAILED'].includes(x.status))
+    ElMessage.success(waiting?'已交卷，程序与 SQL 题正在后台自动评测':'已交卷，自动评分完成；如有主观题请等待教师阅卷')
     for(const timer of programPollTimers.values())clearTimeout(timer)
     programPollTimers.clear()
+    for(const timer of sqlPollTimers.values())clearTimeout(timer)
+    sqlPollTimers.clear()
     activeMenu.value='overview'
   }catch(e:any){if(e!=='cancel')notifyError(e)}
 }
@@ -304,7 +354,7 @@ async function selectAttempt(id:number){
   selectedAttempt.value=id
   try{
     const {data}=await api.get(`/attempts/${id}/answers`)
-    gradingAnswers.value=data.filter((a:GradeAnswer)=>a.manualPending && a.type!=='PROGRAM')
+    gradingAnswers.value=data.filter((a:GradeAnswer)=>a.manualPending && !['PROGRAM','SQL'].includes(a.type))
     Object.keys(gradeScores).forEach(k=>delete gradeScores[Number(k)])
     for(const answer of gradingAnswers.value) gradeScores[answer.answerId]=answer.currentScore || 0
   }catch(e){notifyError(e)}
@@ -500,6 +550,31 @@ function changeIdeLanguage(language:string){
     ideSource.value=codeSamples[language] || ''
     ideEditor.setValue(ideSource.value)
   }else ideSource.value=codeSamples[language] || ''
+}
+async function submitSqlCode(question:PaperQuestion){
+  if(!attemptId.value)return
+  const sourceSql=answers[question.id] || ''
+  if(!sourceSql.trim()){ElMessage.warning('请先编写 SQL 脚本');return}
+  try{
+    const {data}=await api.post(`/attempts/${attemptId.value}/sql-submissions`,{paperQuestionId:question.id,sourceSql})
+    sqlSubmissions[question.id]=data
+    ElMessage.success('SQL 已提交，后台正在创建独立数据库并执行测试点')
+    if(!['GRADED','FAILED'].includes(data.status))scheduleSqlPoll(question.id,data.submissionId)
+  }catch(e){notifyError(e)}
+}
+function scheduleSqlPoll(questionId:number,submissionId:number){
+  const old=sqlPollTimers.get(questionId)
+  if(old)clearTimeout(old)
+  const timer=setTimeout(()=>{void refreshSqlSubmission(questionId,submissionId)},1500)
+  sqlPollTimers.set(questionId,timer)
+}
+async function refreshSqlSubmission(questionId:number,submissionId:number){
+  try{
+    const {data}=await api.get(`/sql-submissions/${submissionId}`)
+    sqlSubmissions[questionId]=data
+    if(!['GRADED','FAILED'].includes(data.status))scheduleSqlPoll(questionId,submissionId)
+    else sqlPollTimers.delete(questionId)
+  }catch(e){notifyError(e);sqlPollTimers.delete(questionId)}
 }
 async function submitProgramCode(question:PaperQuestion){
   if(!attemptId.value)return
@@ -725,7 +800,7 @@ onMounted(()=>{if(token.value)loadMe()})
           <el-card shadow="never"><template #header><div class="card-header"><b>题目检索</b><el-button @click="loadQuestions">查询</el-button></div></template>
             <el-form inline><el-form-item label="课程"><el-select v-model="questionFilter.courseId" clearable><el-option v-for="c in courses" :key="c.id" :label="c.name" :value="c.id"/></el-select></el-form-item><el-form-item label="题型"><el-select v-model="questionFilter.type" clearable><el-option v-for="t in ['SINGLE_CHOICE','MULTIPLE_CHOICE','TRUE_FALSE','FILL_BLANK','COMMAND','SQL','PROGRAM','SHORT_ANSWER']" :key="t" :label="questionTypeLabel(t)" :value="t"/></el-select></el-form-item><el-form-item label="关键词"><el-input v-model="questionFilter.keyword" placeholder="题目标题关键词"/></el-form-item></el-form>
             <el-form inline><el-form-item label="标签"><el-select v-model="questionFilter.tagIds" multiple collapse-tags><el-option v-for="t in tags" :key="t.id" :label="t.name" :value="t.id"/></el-select></el-form-item><el-form-item label="匹配关系"><el-radio-group v-model="questionFilter.tagMode"><el-radio-button label="any">任一标签</el-radio-button><el-radio-button label="all">全部标签</el-radio-button></el-radio-group></el-form-item></el-form>
-            <el-table :data="questions"><el-table-column prop="id" label="ID" width="70"/><el-table-column prop="title" label="题目标题" min-width="220"/><el-table-column prop="type" label="题型"><template #default="s">{{questionTypeLabel(s.row.type)}}</template></el-table-column><el-table-column prop="difficulty" label="难度" width="90"/><el-table-column prop="defaultScore" label="分值" width="70"/><el-table-column label="标签" min-width="180"><template #default="s"><el-tag v-for="id in s.row.tagIds" :key="id" size="small" class="tag-gap">{{tags.find(t=>t.id===id)?.name || id}}</el-tag></template></el-table-column><el-table-column label="程序测试点" width="130"><template #default="s"><el-button v-if="s.row.type==='PROGRAM'" size="small" @click="openProgramCases(s.row)">配置测试点</el-button><span v-else class="muted">—</span></template></el-table-column></el-table>
+            <el-table :data="questions"><el-table-column prop="id" label="ID" width="70"/><el-table-column prop="title" label="题目标题" min-width="220"/><el-table-column prop="type" label="题型"><template #default="s">{{questionTypeLabel(s.row.type)}}</template></el-table-column><el-table-column prop="difficulty" label="难度" width="90"/><el-table-column prop="defaultScore" label="分值" width="70"/><el-table-column label="标签" min-width="180"><template #default="s"><el-tag v-for="id in s.row.tagIds" :key="id" size="small" class="tag-gap">{{tags.find(t=>t.id===id)?.name || id}}</el-tag></template></el-table-column><el-table-column label="自动评测测试点" width="160"><template #default="s"><el-button v-if="s.row.type==='PROGRAM'" size="small" @click="openProgramCases(s.row)">程序测试点</el-button><el-button v-else-if="s.row.type==='SQL'" size="small" @click="openSqlCases(s.row)">SQL 测试点</el-button><span v-else class="muted">—</span></template></el-table-column></el-table>
           </el-card>
           <el-dialog v-model="programCaseDialogVisible" title="程序设计题 · 自动评测测试点" width="860px">
             <el-alert type="info" :closable="false" show-icon title="测试点会随试卷一起保存快照。隐藏测试点不会向学生返回输入数据和标准答案；每个测试点按权重分配题目分值。"/>
@@ -739,6 +814,20 @@ onMounted(()=>{if(token.value)loadMe()})
             </div>
             <el-button plain @click="addProgramCase">新增测试点</el-button>
             <template #footer><el-button @click="programCaseDialogVisible=false">取消</el-button><el-button type="primary" @click="saveProgramCases">保存测试点</el-button></template>
+          </el-dialog>
+          <el-dialog v-model="sqlCaseDialogVisible" title="SQL 题 · 数据库自动评测测试点" width="920px">
+            <el-alert type="info" :closable="false" show-icon title="每个测试点都会创建独立临时数据库。先执行初始化脚本，再执行学生 SQL，最后运行验证查询并比对结果。期望结果为 JSON 二维数组，例如 [[1,\"张三\"],[2,\"李四\"]]。"/>
+            <div v-for="(item,index) in sqlCases" :key="index" class="grade-item">
+              <div class="card-header"><b>测试点 {{index+1}}</b><el-button type="danger" text @click="removeSqlCase(index)">删除</el-button></div>
+              <el-form label-position="top">
+                <el-form-item label="初始化 SQL（创建表、插入测试数据；每个测试点独立执行）"><el-input v-model="item.setupSql" type="textarea" :rows="4" placeholder="CREATE TABLE ...; INSERT INTO ...;"/></el-form-item>
+                <el-form-item label="验证 SQL（必须是 SELECT 查询）"><el-input v-model="item.validationSql" type="textarea" :rows="2" placeholder="SELECT id, name FROM result_table ORDER BY id;"/></el-form-item>
+                <el-form-item label="期望结果 JSON（二维数组，列顺序按验证查询）"><el-input v-model="item.expectedResultJson" type="textarea" :rows="3" placeholder='例如 [[1,"张三"],[2,"李四"]]'/></el-form-item>
+              </el-form>
+              <div class="form-line"><span>评分权重</span><el-input-number v-model="item.weight" :min="1" :max="1000"/><el-checkbox v-model="item.hidden">隐藏测试点</el-checkbox></div>
+            </div>
+            <el-button plain @click="addSqlCase">新增测试点</el-button>
+            <template #footer><el-button @click="sqlCaseDialogVisible=false">取消</el-button><el-button type="primary" @click="saveSqlCases">保存 SQL 测试点</el-button></template>
           </el-dialog>
         </section>
 
@@ -919,7 +1008,12 @@ onMounted(()=>{if(token.value)loadMe()})
           <div v-if="programSubmissions[q.id]" class="muted">最近一次评测：{{programSubmissions[q.id].passedCases}} / {{programSubmissions[q.id].totalCases}} 个测试点通过；得分 {{programSubmissions[q.id].score}} / {{programSubmissions[q.id].maxScore}}。{{['GRADED','FAILED'].includes(programSubmissions[q.id].status)?'评测已结束。':'后台评测进行中，请稍候。'}}</div>
           <el-alert v-if="!runLanguages.length" type="warning" :closable="false" title="在线执行节点未配置，暂时无法进行程序自动评测，请联系教师或管理员。"/>
         </div>
-        <div v-else><el-input v-model="answers[q.id]" type="textarea" :rows="5" placeholder="请输入答案；SQL、命令和简答题提交后由教师人工阅卷。"/></div>
+        <div v-else-if="q.type==='SQL'" class="program-answer">
+          <div class="form-line"><el-button type="primary" @click="submitSqlCode(q)">提交 SQL 并自动评测</el-button><el-tag :type="sqlSubmissions[q.id]?.status==='GRADED'?'success':sqlSubmissions[q.id]?'warning':'info'">{{sqlSubmissions[q.id]?.status || '尚未评测'}}</el-tag></div>
+          <el-input v-model="answers[q.id]" type="textarea" :rows="10" placeholder="请填写 SQL 脚本。支持多条 SQL 语句；创建存储过程、函数或触发器时，请在定义前使用 DELIMITER //，定义结束后写 //，最后切回 DELIMITER ;。"/>
+          <div v-if="sqlSubmissions[q.id]" class="muted">最近一次评测：{{sqlSubmissions[q.id].passedCases}} / {{sqlSubmissions[q.id].totalCases}} 个测试点通过；得分 {{sqlSubmissions[q.id].score}} / {{sqlSubmissions[q.id].maxScore}}。{{['GRADED','FAILED'].includes(sqlSubmissions[q.id].status)?'评测已结束。':'正在独立数据库中执行，请稍候。'}}</div>
+        </div>
+        <div v-else><el-input v-model="answers[q.id]" type="textarea" :rows="5" placeholder="请输入答案；命令和简答题提交后由教师人工阅卷。"/></div>
       </div>
     </div>
     <div class="exam-foot"><span>共 {{examQuestions.length}} 题 · 已填写 {{Object.values(answers).filter(Boolean).length}} 题 · {{autosaveStatus}}</span><div><el-button @click="saveExamAnswers">保存进度</el-button><el-button type="danger" @click="submitExam">提交试卷</el-button></div></div>
