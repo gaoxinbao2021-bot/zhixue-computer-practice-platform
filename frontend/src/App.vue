@@ -544,6 +544,46 @@ onMounted(()=>{if(token.value)loadMe()})
           <el-card v-if="analysis" shadow="never" class="analysis-card"><template #header><b>考试统计</b></template><el-row :gutter="16"><el-col :span="4">参考人数：<b>{{analysis.participants}}</b></el-col><el-col :span="4">平均分：<b>{{analysis.average}}</b></el-col><el-col :span="4">最高分：<b>{{analysis.highest}}</b></el-col><el-col :span="4">最低分：<b>{{analysis.lowest}}</b></el-col><el-col :span="4">及格人数：<b>{{analysis.passCount}}</b></el-col><el-col :span="4">及格率：<b>{{analysis.passRate}}%</b></el-col></el-row><el-divider/><div class="score-bands"><b>成绩分段</b><el-tag v-for="(count,band) in analysis.scoreBands" :key="band" effect="plain">{{band}}分：{{count}}人</el-tag></div></el-card>
         </section>
 
+        <section v-else-if="activeMenu==='mysql-lab'">
+          <div class="page-heading"><div><h1>MySQL 数据库实训中心</h1><p>每名学生使用独立数据库账号和 schema；SQL 通过受限数据库账号执行，不连接平台业务数据库。</p></div><el-tag :type="mysqlLabEnvironment?'success':mysqlLabAvailable?'warning':'danger'">{{mysqlLabEnvironment?'实验环境已就绪':mysqlLabAvailable?'等待创建实验环境':'服务未配置'}}</el-tag></div>
+          <el-alert v-if="!mysqlLabAvailable" type="warning" :closable="false" show-icon title="独立 MySQL Lab 服务尚未配置">
+            管理员需在学校服务器部署 mysql-lab 容器，并设置 MYSQL_LAB_ROOT_PASSWORD 和 MYSQL_LAB_CREDENTIAL_SECRET。该实验数据库与平台业务数据库分离。
+          </el-alert>
+          <el-card v-if="!mysqlLabEnvironment" shadow="never" class="form-card">
+            <div class="lab-create-panel">
+              <div><b>创建个人数据库实验环境</b><p class="muted">{{mysqlLabStatusMessage}}</p></div>
+              <el-select v-model="mysqlLabDataset" :disabled="!mysqlLabAvailable" style="width:220px">
+                <el-option label="学校教学示例数据库" value="SCHOOL"/>
+                <el-option label="空白数据库" value="EMPTY"/>
+              </el-select>
+              <el-button type="primary" :disabled="!mysqlLabAvailable" :loading="mysqlLabRunning" @click="createMysqlLab">创建实验环境</el-button>
+            </div>
+          </el-card>
+          <template v-else>
+            <el-card shadow="never" class="form-card">
+              <div class="lab-toolbar">
+                <div><b>个人实验数据库 #{{mysqlLabEnvironment.id}}</b><div class="muted">数据集：{{mysqlLabEnvironment.dataset==='SCHOOL'?'学校教学示例':'空白数据库'}} · 状态：{{mysqlLabEnvironment.status}}</div></div>
+                <div class="ide-actions"><el-button type="primary" :loading="mysqlLabRunning" @click="executeMysqlLab">执行 SQL</el-button><el-button @click="resetMysqlLab" :disabled="mysqlLabRunning">重置数据</el-button><el-button type="danger" plain @click="closeMysqlLab">关闭环境</el-button></div>
+              </div>
+              <div ref="mysqlLabContainer" class="monaco-container sql-editor-container"></div>
+              <div class="ide-output">
+                <div class="ide-output-head"><b>SQL 执行结果</b><el-tag v-if="mysqlLabResult" type="success">{{mysqlLabResult.statementType}} · {{mysqlLabResult.elapsedMs}} ms</el-tag></div>
+                <el-alert v-if="mysqlLabError" type="error" :closable="false" :title="mysqlLabError"/>
+                <template v-if="mysqlLabResult">
+                  <div v-if="mysqlLabResult.columns.length" class="sql-result-table">
+                    <el-table :data="mysqlLabResult.rows" stripe border height="320">
+                      <el-table-column v-for="col in mysqlLabResult.columns" :key="col" :prop="col" :label="col" min-width="140" show-overflow-tooltip/>
+                    </el-table>
+                  </div>
+                  <div v-else class="sql-update-result">执行成功，影响行数：{{mysqlLabResult.affectedRows ?? 0}}</div>
+                  <el-alert v-if="mysqlLabResult.truncated" type="warning" :closable="false" title="结果已按安全限制截断，最多返回配置的行数。"/>
+                </template>
+                <el-empty v-else-if="!mysqlLabError" :image-size="48" description="执行 SQL 后，查询结果或影响行数将在这里显示"/>
+              </div>
+            </el-card>
+          </template>
+        </section>
+
         <section v-else-if="activeMenu==='online-ide'">
           <div class="page-heading"><div><h1>在线编程 IDE</h1><p>基于 Monaco Editor 的浏览器代码编辑器，代码运行由独立 Judge0 执行节点负责。</p></div><el-tag :type="runLanguages.length?'success':'warning'">{{runLanguages.length?'执行节点已配置':'执行节点未配置'}}</el-tag></div>
           <el-alert v-if="!runLanguages.length" type="warning" :closable="false" show-icon title="在线执行服务尚未配置">
