@@ -32,3 +32,11 @@ Docker Compose 会启动独立的 `mysql-lab` MySQL 8.4 容器。该容器不映
 - `MYSQL_LAB_MAX_QUERY_SECONDS`、`MYSQL_LAB_MAX_ROWS`、`MYSQL_LAB_MAX_CELL_CHARS`：SQL 查询超时和结果限制。
 
 学生 SQL 通过后端转发至自己的实验账号；每个账号只获授予自己的 schema 权限，不授予服务器级 FILE、CREATE USER、CREATE DATABASE 或全局权限。实验实例与业务 MySQL 完全分离。当前版本是每用户单一活动实验环境；多个后端副本部署时，需对调度/清理操作增加分布式锁。
+
+
+### MySQL Lab 额外隔离说明
+- Compose 为实验 MySQL 显式设置 `MYSQL_ROOT_HOST=%`，只在 Docker 内部网络供后端管理连接；服务不发布宿主机端口。
+- 学生账号创建时设置 `MAX_USER_CONNECTIONS 3`，仅授权自己的 schema。
+- 实验实例的 Event Scheduler 关闭，避免学生通过定时事件持续占用实验资源。
+- 同一个学生同时只能有一个 ACTIVE 环境，数据库通过生成列唯一索引约束；多副本部署仍需配置应用层协调和孤儿资源清理任务。
+- Judge0 适配器为每次提交显式设置 `enable_network=false`。执行节点自身仍须使用受支持的沙箱配置并定期更新镜像。
