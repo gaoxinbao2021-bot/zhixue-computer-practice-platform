@@ -19,7 +19,7 @@ public class BootstrapAdmin implements CommandLineRunner {
   }
   if(users.selectCount(new LambdaQueryWrapper<User>().eq(User::getUsername,username))>0)return;
   User u=new User();u.setUsername(username);u.setPasswordHash(encoder.encode(password));u.setDisplayName(displayName);
-  u.setRole("ADMIN");u.setEnabled(true);users.insert(u);
+  u.setRole("ADMIN");u.setEnabled(true);u.setMustChangePassword(true);users.insert(u);
   System.out.println("Bootstrap administrator created: "+username);
  }
 }
