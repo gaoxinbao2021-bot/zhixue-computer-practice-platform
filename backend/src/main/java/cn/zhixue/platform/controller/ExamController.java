@@ -3,6 +3,7 @@ import cn.zhixue.platform.dto.ApiDtos.*;
 import cn.zhixue.platform.entity.*;
 import cn.zhixue.platform.mapper.*;
 import cn.zhixue.platform.security.UserPrincipal;
+import cn.zhixue.platform.service.PaperAccessService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -23,9 +24,10 @@ public class ExamController {
  private final PaperQuestionMapper items;
  private final ExamClassMapper examClasses;
  private final SchoolClassMapper classes;
+ private final PaperAccessService paperAccess;
  public ExamController(ExamMapper exams,ExamPaperMapper papers,ExamAttemptMapper attempts,
-   PaperQuestionMapper items,ExamClassMapper examClasses,SchoolClassMapper classes){
-  this.exams=exams;this.papers=papers;this.attempts=attempts;this.items=items;this.examClasses=examClasses;this.classes=classes;
+   PaperQuestionMapper items,ExamClassMapper examClasses,SchoolClassMapper classes,PaperAccessService paperAccess){
+  this.exams=exams;this.papers=papers;this.attempts=attempts;this.items=items;this.examClasses=examClasses;this.classes=classes;this.paperAccess=paperAccess;
  }
  @PostMapping
  @Transactional
@@ -33,6 +35,7 @@ public class ExamController {
  public Exam create(@Valid @RequestBody ExamRequest req,@AuthenticationPrincipal UserPrincipal user){
   ExamPaper paper=papers.selectById(req.paperId());
   if(paper==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"试卷不存在");
+  paperAccess.requireManageAccess(req.paperId(),user);
   if(!req.endTime().isAfter(req.startTime()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"结束时间必须晚于开始时间");
   if(req.startTime().isBefore(LocalDateTime.now().minusMinutes(1)))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"考试开始时间不能设置为过去");
   if(req.classIds()!=null)for(Long classId:req.classIds())if(classes.selectById(classId)==null)

@@ -18,7 +18,12 @@ public class PaperController {
  public PaperController(ExamPaperMapper papers,PaperQuestionMapper items,QuestionMapper questions,CourseMapper courses){
   this.papers=papers;this.items=items;this.questions=questions;this.courses=courses;
  }
- @GetMapping @PreAuthorize("hasAnyRole('ADMIN','TEACHER')") public List<ExamPaper> list(){return papers.selectList(null);}
+ @GetMapping @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
+ public List<ExamPaper> list(@AuthenticationPrincipal UserPrincipal user){
+  LambdaQueryWrapper<ExamPaper> query=new LambdaQueryWrapper<ExamPaper>().orderByDesc(ExamPaper::getId);
+  if(!"ADMIN".equals(user.getRole()))query.eq(ExamPaper::getCreatedBy,user.getId());
+  return papers.selectList(query);
+ }
  @PostMapping @Transactional @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
  public ExamPaper create(@Valid @RequestBody PaperRequest req,@AuthenticationPrincipal UserPrincipal user){
   if(courses.selectById(req.courseId())==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"课程不存在");
@@ -42,8 +47,10 @@ public class PaperController {
   return p;
  }
  @GetMapping("/{id}") @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
- public Object detail(@PathVariable Long id){
+ public Object detail(@PathVariable Long id,@AuthenticationPrincipal UserPrincipal user){
   ExamPaper p=papers.selectById(id);if(p==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+  if(!"ADMIN".equals(user.getRole())&&!java.util.Objects.equals(p.getCreatedBy(),user.getId()))
+   throw new ResponseStatusException(HttpStatus.FORBIDDEN,"只能查看自己创建的试卷");
   List<PaperQuestion> list=items.selectList(new LambdaQueryWrapper<PaperQuestion>().eq(PaperQuestion::getPaperId,id).orderByAsc(PaperQuestion::getSortNo));
   return java.util.Map.of("paper",p,"items",list);
  }
