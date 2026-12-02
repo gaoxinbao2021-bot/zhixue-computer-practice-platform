@@ -63,6 +63,7 @@ public class Judge0ExecutionService {
         body.put("cpu_time_limit", properties.getCpuTimeLimit());
         body.put("wall_time_limit", properties.getWallTimeLimit());
         body.put("memory_limit", properties.getMemoryLimitKb());
+        body.put("enable_network", false);
 
         try {
             Map<String,Object> response = client.post()
