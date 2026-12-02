@@ -1,0 +1,421 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import api from './api'
+import { DataBoard, Reading, Collection, PriceTag, Files, Calendar, EditPen, Notebook, UserFilled, School } from '@element-plus/icons-vue'
+
+type User = { userId: number; username: string; displayName: string; role: string }
+type Course = { id:number; code:string; name:string; description?:string }
+type Tag = { id:number; name:string; category?:string; color?:string }
+type Question = { id:number; courseId:number; type:string; title:string; content?:string; optionsJson?:string; difficulty:string; defaultScore:number; tagIds:number[] }
+type Exam = { id:number; paperId:number; title:string; startTime:string; endTime:string; durationMinutes:number; status:string }
+type Attempt = { id:number; examId:number; userId:number; status:string; finalScore:number; objectiveScore:number; submittedAt?:string }
+type PaperQuestion = { id:number; questionId:number; sortNo:number; type:string; title:string; content?:string; optionsJson?:string; score:number }
+type GradeAnswer = { answerId:number; paperQuestionId:number; title:string; type:string; answerText?:string; maxScore:number; currentScore:number; manualPending:boolean; teacherComment?:string }
+
+const token = ref(sessionStorage.getItem('zhixue_token') || '')
+const user = ref<User | null>(null)
+const activeMenu = ref('overview')
+const loading = ref(false)
+const courses = ref<Course[]>([])
+const classes = ref<any[]>([])
+const tags = ref<Tag[]>([])
+const questions = ref<Question[]>([])
+const papers = ref<any[]>([])
+const exams = ref<Exam[]>([])
+const attempts = ref<Attempt[]>([])
+const gradingAnswers = ref<GradeAnswer[]>([])
+const selectedAttempt = ref<number | null>(null)
+const gradingExamId = ref<number | null>(null)
+const currentExam = ref<Exam | null>(null)
+const attemptId = ref<number | null>(null)
+const examQuestions = ref<PaperQuestion[]>([])
+const answers = reactive<Record<number,string>>({})
+const autosaveStatus = ref('尚未开始作答')
+let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
+const lastResult = ref<any>(null)
+const analysis = ref<any>(null)
+const users = ref<any[]>([])
+
+const loginForm = reactive({ username:'admin', password:'' })
+const courseForm = reactive({ code:'MYSQL-01', name:'MySQL数据库技术', description:'数据库基础与编程实训' })
+const classForm = reactive({ classCode:'JSJ-2026-01', className:'计算机1班', gradeName:'2026级' })
+const tagForm = reactive({ name:'数据库编程', category:'技能标签', color:'#2878c8' })
+const questionForm = reactive({ courseId:0, type:'SINGLE_CHOICE', title:'', content:'', optionsJson:'[{"key":"A","text":"选项A"},{"key":"B","text":"选项B"},{"key":"C","text":"选项C"},{"key":"D","text":"选项D"}]', answerJson:'"A"', analysis:'', difficulty:'MEDIUM', defaultScore:5, tagIds:[] as number[] })
+const questionFilter = reactive({ courseId:undefined as number|undefined, type:'', keyword:'', tagIds:[] as number[], tagMode:'any' })
+const paperForm = reactive({ title:'MySQL阶段测试', courseId:0, description:'阶段教学测试', questionIds:[] as number[] })
+const examForm = reactive({ paperId:0, title:'MySQL阶段测试', startTime:'', endTime:'', durationMinutes:60, maxAttempts:1, publishScores:false, shuffleQuestions:false, classIds:[] as number[] })
+const userForm = reactive({ username:'teacher01', password:'', displayName:'任课教师', role:'TEACHER', classId:undefined as number|undefined })
+
+const isTeacher = computed(() => ['ADMIN','TEACHER'].includes(user.value?.role || ''))
+const isAdmin = computed(() => user.value?.role === 'ADMIN')
+const isStudent = computed(() => user.value?.role === 'STUDENT')
+const currentMenuLabel = computed(() => ({
+  overview:'工作台', courses:'课程管理', questions:'综合题库', tags:'标签管理',
+  papers:'手动组卷', exams:'考试管理', take:'参加考试', grading:'阅卷中心', users:'用户管理'
+}[activeMenu.value] || '工作台'))
+
+function errorText(error:any) {
+  return error?.response?.data?.message || error?.message || '操作失败，请检查服务连接'
+}
+function notifyError(error:any) { ElMessage.error(errorText(error)) }
+function parseOptions(raw?:string) {
+  if (!raw) return []
+  try { const value=JSON.parse(raw); return Array.isArray(value)?value:[] } catch { return [] }
+}
+function questionTypeLabel(type:string) {
+  return ({SINGLE_CHOICE:'单选题',MULTIPLE_CHOICE:'多选题',TRUE_FALSE:'判断题',FILL_BLANK:'填空题',COMMAND:'命令练习',SQL:'SQL练习',PROGRAM:'程序设计',SHORT_ANSWER:'简答题'} as Record<string,string>)[type] || type
+}
+async function login() {
+  loading.value=true
+  try {
+    const {data}=await api.post('/auth/login',loginForm)
+    token.value=data.token; sessionStorage.setItem('zhixue_token',data.token)
+    await loadMe()
+    ElMessage.success('登录成功')
+  } catch(e) { notifyError(e) } finally { loading.value=false }
+}
+async function loadMe() {
+  try {
+    const {data}=await api.get('/auth/me')
+    user.value={userId:data.userId,username:data.username,displayName:data.displayName || data.username,role:data.role}
+    activeMenu.value='overview'; await loadOverview()
+  } catch(e) { logout(); notifyError(e) }
+}
+function logout() {
+  token.value='';user.value=null;sessionStorage.removeItem('zhixue_token')
+  activeMenu.value='overview'
+}
+async function loadOverview() {
+  const tasks=[loadCourses(),loadTags(),loadQuestions()]
+  if(isTeacher.value) tasks.push(loadPapers(),loadManagedExams(),loadClasses())
+  if(isStudent.value) tasks.push(loadAvailableExams())
+  await Promise.allSettled(tasks)
+}
+async function loadCourses(){const {data}=await api.get('/courses');courses.value=data}
+async function loadClasses(){const {data}=await api.get('/classes');classes.value=data}
+async function createClass(){try{await api.post('/classes',classForm);ElMessage.success('班级已创建');await loadClasses()}catch(e){notifyError(e)}}
+async function loadTags(){const {data}=await api.get('/tags');tags.value=data}
+async function loadQuestions(){
+  const params:any={tagMode:questionFilter.tagMode}
+  if(questionFilter.courseId)params.courseId=questionFilter.courseId
+  if(questionFilter.type)params.type=questionFilter.type
+  if(questionFilter.keyword)params.keyword=questionFilter.keyword
+  if(questionFilter.tagIds.length)params.tagIds=questionFilter.tagIds.join(',')
+  const {data}=await api.get('/questions',{params});questions.value=data
+}
+async function createCourse(){
+  try{await api.post('/courses',courseForm);ElMessage.success('课程已创建');await loadCourses()}
+  catch(e){notifyError(e)}
+}
+async function createTag(){
+  try{await api.post('/tags',tagForm);ElMessage.success('标签已创建');await loadTags()}
+  catch(e){notifyError(e)}
+}
+async function createQuestion(){
+  try{
+    if(!questionForm.courseId)throw new Error('请先选择课程')
+    JSON.parse(questionForm.optionsJson || 'null')
+    JSON.parse(questionForm.answerJson || 'null')
+    await api.post('/questions',questionForm)
+    ElMessage.success('题目已加入题库');questionForm.title='';await loadQuestions()
+  }catch(e:any){if(e instanceof SyntaxError)ElMessage.error('选项和答案必须填写合法 JSON，例如单选答案填写 "A"（含双引号）');else notifyError(e)}
+}
+async function loadPapers(){const {data}=await api.get('/papers');papers.value=data}
+function onPaperSelectionChange(rows:Question[]){paperForm.questionIds=rows.map(r=>r.id)}
+async function createPaper(){
+  try{
+    if(!paperForm.questionIds.length)throw new Error('请至少选择一道题')
+    const selected=questions.value.filter(q=>paperForm.questionIds.includes(q.id))
+    const known=new Set(selected.map(q=>q.id))
+    if(paperForm.questionIds.some(id=>!known.has(id)))throw new Error('请先检索并加载所有已选题目')
+    const items=selected.map(q=>({questionId:q.id,score:q.defaultScore || 5}))
+    const {data}=await api.post('/papers',{title:paperForm.title,courseId:paperForm.courseId,description:paperForm.description,items})
+    ElMessage.success('试卷创建成功，总分 '+data.totalScore+' 分');paperForm.questionIds=[];await loadPapers()
+  }catch(e){notifyError(e)}
+}
+async function loadManagedExams(){const {data}=await api.get('/exams/manage');exams.value=data}
+async function loadAvailableExams(){const {data}=await api.get('/exams');exams.value=data}
+async function createExam(){
+  try{
+    if(!examForm.paperId)throw new Error('请选择试卷')
+    await api.post('/exams',{...examForm,startTime:examForm.startTime,endTime:examForm.endTime,classIds:examForm.classIds})
+    ElMessage.success('考试已发布');await loadManagedExams()
+  }catch(e){notifyError(e)}
+}
+async function startExam(exam:Exam){
+  try{
+    const {data}=await api.post(`/exams/${exam.id}/start`)
+    currentExam.value=exam;attemptId.value=data.attemptId;examQuestions.value=data.questions
+    Object.keys(answers).forEach(k=>delete answers[Number(k)])
+    for(const [key,value] of Object.entries(data.savedAnswers || {})) answers[Number(key)]=String(value)
+    autosaveStatus.value=Object.keys(data.savedAnswers || {}).length?'已恢复上次保存的答案':'答题内容将在输入后自动保存'
+    activeMenu.value='take'
+  }catch(e){notifyError(e)}
+}
+async function loadQuestionsForAttempt(examId:number){
+  const {data}=await api.get(`/exams/${examId}/questions`)
+  examQuestions.value=data
+}
+async function saveExamAnswers(showToast=true){
+  if(!currentExam.value || !attemptId.value)return
+  try{
+    await api.post(`/exams/${currentExam.value.id}/save`,{answers})
+    autosaveStatus.value='已自动保存 '+new Date().toLocaleTimeString()
+    if(showToast)ElMessage.success('答题内容已保存')
+  }catch(e){autosaveStatus.value='保存失败，请检查网络并重试';if(showToast)notifyError(e)}
+}
+watch(answers,()=>{
+  if(!currentExam.value || !attemptId.value)return
+  autosaveStatus.value='有未保存的修改…'
+  if(autoSaveTimer)clearTimeout(autoSaveTimer)
+  autoSaveTimer=setTimeout(()=>saveExamAnswers(false),1200)
+},{deep:true})
+onBeforeUnmount(()=>{if(autoSaveTimer)clearTimeout(autoSaveTimer)})
+async function submitExam(){
+  if(!currentExam.value)return
+  try{
+    await ElMessageBox.confirm('确认提交试卷？提交后不能继续修改答案。','交卷确认',{type:'warning'})
+    if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=undefined}
+    const {data}=await api.post(`/exams/${currentExam.value.id}/submit`,{answers})
+    lastResult.value=data;currentExam.value=null;attemptId.value=null
+    ElMessage.success(data.status==='PENDING_REVIEW'?'已交卷，主观题等待教师阅卷':'已交卷，客观题自动评分完成')
+    activeMenu.value='overview'
+  }catch(e:any){if(e!=='cancel')notifyError(e)}
+}
+async function showResult(exam:Exam){
+  try{const {data}=await api.get(`/exams/${exam.id}/my-result`);lastResult.value=data;ElMessage.success('成绩：'+data.score+' 分')}
+  catch(e){notifyError(e)}
+}
+async function openGrading(examId:number){gradingExamId.value=examId;await loadAttempts(examId);activeMenu.value='grading'}
+async function loadAttempts(examId:number){
+  try{const {data}=await api.get(`/exams/${examId}/attempts`);attempts.value=data}
+  catch(e){notifyError(e)}
+}
+async function selectAttempt(id:number){
+  selectedAttempt.value=id
+  try{
+    const {data}=await api.get(`/attempts/${id}/answers`)
+    gradingAnswers.value=data.filter((a:GradeAnswer)=>a.manualPending)
+  }catch(e){notifyError(e)}
+}
+async function submitGrade(){
+  if(!selectedAttempt.value)return
+  try{
+    const scores:Record<number,number>={}
+    const comments:Record<number,string>={}
+    for(const a of gradingAnswers.value){
+      const input=document.querySelector<HTMLInputElement>(`#grade-${a.answerId}`)
+      scores[a.answerId]=Number(input?.value ?? 0)
+      comments[a.answerId]=a.teacherComment || ''
+    }
+    await api.post(`/attempts/${selectedAttempt.value}/grade`,{scores,comments})
+    ElMessage.success('阅卷评分已保存');gradingAnswers.value=[]
+  }catch(e){notifyError(e)}
+}
+async function publishScores(examId:number){
+  try{await ElMessageBox.confirm('成绩公布后，学生可以查看个人成绩。确定公布吗？','公布成绩');await api.post(`/exams/${examId}/publish-scores`);ElMessage.success('成绩已公布');await loadManagedExams()}
+  catch(e:any){if(e!=='cancel')notifyError(e)}
+}
+async function loadAnalysis(examId:number){
+  try{const {data}=await api.get(`/exams/${examId}/analysis`);analysis.value=data}
+  catch(e){notifyError(e)}
+}
+async function loadUsers(){try{const {data}=await api.get('/users');users.value=data}catch(e){notifyError(e)}}
+async function createUser(){
+  try{await api.post('/users',userForm);ElMessage.success('用户已创建');userForm.password='';await loadUsers()}
+  catch(e){notifyError(e)}
+}
+function onMenu(key:string){
+  activeMenu.value=key
+  if(key==='courses')loadCourses()
+  if(key==='classes')loadClasses()
+  if(key==='tags')loadTags()
+  if(key==='questions'){loadCourses();loadTags();loadQuestions()}
+  if(key==='papers'){loadCourses();loadQuestions();loadPapers()}
+  if(key==='exams'){loadPapers();loadManagedExams()}
+  if(key==='take')loadAvailableExams()
+  if(key==='users'){loadUsers();loadClasses()}
+}
+onMounted(()=>{if(token.value)loadMe()})
+</script>
+
+<template>
+  <div v-if="!user" class="login-shell">
+    <div class="login-brand">
+      <div class="brand-mark">智</div>
+      <div><div class="brand-title">智学 · 计算机专业实训平台</div><div class="brand-sub">IT Learning & Practice Platform</div></div>
+    </div>
+    <el-card class="login-card" shadow="always">
+      <h1>欢迎登录</h1><p class="muted">面向计算机专业教学与实训的综合平台</p>
+      <el-form label-position="top" @submit.prevent="login">
+        <el-form-item label="用户名"><el-input v-model="loginForm.username" size="large" autocomplete="username" placeholder="请输入用户名"/></el-form-item>
+        <el-form-item label="密码"><el-input v-model="loginForm.password" type="password" size="large" show-password autocomplete="current-password" placeholder="请输入密码" @keyup.enter="login"/></el-form-item>
+        <el-button type="primary" size="large" class="full" :loading="loading" @click="login">登录系统</el-button>
+      </el-form>
+      <div class="login-hint">管理员账号由部署时的 BOOTSTRAP_ADMIN_USERNAME / PASSWORD 初始化。</div>
+    </el-card>
+    <div class="login-foot">© 智学计算机专业实训平台 · V1.0</div>
+  </div>
+
+  <el-container v-else class="app-shell">
+    <el-aside width="242px" class="sidebar">
+      <div class="sidebar-brand"><div class="brand-mark small">智</div><div><b>智学实训平台</b><small>COMPUTER PRACTICE</small></div></div>
+      <div class="side-caption">工作空间</div>
+      <el-menu :default-active="activeMenu" class="side-menu" @select="onMenu">
+        <el-menu-item index="overview"><el-icon><DataBoard/></el-icon><span>工作台</span></el-menu-item>
+        <template v-if="isTeacher">
+          <div class="side-caption">教学资源</div>
+          <el-menu-item index="classes"><el-icon><School/></el-icon><span>班级管理</span></el-menu-item>
+          <el-menu-item index="courses"><el-icon><Reading/></el-icon><span>课程管理</span></el-menu-item>
+          <el-menu-item index="questions"><el-icon><Collection/></el-icon><span>综合题库</span></el-menu-item>
+          <el-menu-item index="tags"><el-icon><PriceTag/></el-icon><span>标签管理</span></el-menu-item>
+          <el-menu-item index="papers"><el-icon><Files/></el-icon><span>手动组卷</span></el-menu-item>
+          <el-menu-item index="exams"><el-icon><Calendar/></el-icon><span>考试管理</span></el-menu-item>
+          <el-menu-item index="grading"><el-icon><EditPen/></el-icon><span>阅卷中心</span></el-menu-item>
+        </template>
+        <template v-if="isStudent">
+          <div class="side-caption">学生学习</div>
+          <el-menu-item index="take"><el-icon><Notebook/></el-icon><span>参加考试</span></el-menu-item>
+        </template>
+        <template v-if="isAdmin">
+          <div class="side-caption">系统管理</div>
+          <el-menu-item index="users"><el-icon><UserFilled/></el-icon><span>用户管理</span></el-menu-item>
+        </template>
+      </el-menu>
+      <div class="sidebar-bottom"><div class="server-dot"></div><span>平台服务已连接</span><small>Spring Boot 3.5.16</small></div>
+    </el-aside>
+
+    <el-container>
+      <el-header class="topbar">
+        <div><span class="breadcrumb-muted">智学平台</span><span class="breadcrumb-sep">/</span><b>{{ currentMenuLabel }}</b></div>
+        <div class="user-area"><el-avatar :size="32">{{ user.displayName.slice(0,1) }}</el-avatar><div><b>{{ user.displayName }}</b><small>{{ user.role }}</small></div><el-button text @click="logout">退出登录</el-button></div>
+      </el-header>
+      <el-main class="main-content">
+        <section v-if="activeMenu==='overview'">
+          <div class="page-heading"><div><h1>工作台</h1><p>欢迎回来，{{ user.displayName }}。今天也来完成专业能力训练吧。</p></div><el-tag type="success" effect="light">系统运行中</el-tag></div>
+          <div class="welcome-banner"><div><span class="banner-label">ZHIXUE LEARNING PLATFORM</span><h2>让每一次练习，都成为专业能力的积累。</h2><p>题库 · 编程实训 · MySQL Lab · 在线考试</p></div><div class="banner-art">⌘</div></div>
+          <el-row :gutter="16" class="stat-row">
+            <el-col :span="8"><el-card shadow="never" class="stat-card"><div class="stat-label">课程数量</div><div class="stat-value">{{ courses.length }}</div><div class="stat-note">已建立课程资源</div></el-card></el-col>
+            <el-col :span="8"><el-card shadow="never" class="stat-card"><div class="stat-label">题库题目</div><div class="stat-value">{{ questions.length }}</div><div class="stat-note">当前加载的题目</div></el-card></el-col>
+            <el-col :span="8"><el-card shadow="never" class="stat-card"><div class="stat-label">{{ isStudent?'可参加考试':'已创建试卷' }}</div><div class="stat-value">{{ isStudent?exams.length:papers.length }}</div><div class="stat-note">平台业务数据</div></el-card></el-col>
+          </el-row>
+          <div class="section-title">快捷入口</div>
+          <el-row :gutter="16">
+            <el-col :span="8" v-if="isTeacher"><el-card shadow="hover" class="shortcut" @click="onMenu('questions')"><el-icon><Collection/></el-icon><b>题库管理</b><span>建设和维护专业题库</span></el-card></el-col>
+            <el-col :span="8" v-if="isTeacher"><el-card shadow="hover" class="shortcut" @click="onMenu('papers')"><el-icon><Files/></el-icon><b>手动组卷</b><span>从题库选择题目创建试卷</span></el-card></el-col>
+            <el-col :span="8" v-if="isTeacher"><el-card shadow="hover" class="shortcut" @click="onMenu('exams')"><el-icon><Calendar/></el-icon><b>考试发布</b><span>安排考试并查看成绩</span></el-card></el-col>
+            <el-col :span="8" v-if="isStudent"><el-card shadow="hover" class="shortcut" @click="onMenu('take')"><el-icon><Notebook/></el-icon><b>参加考试</b><span>查看当前可参加的考试</span></el-card></el-col>
+            <el-col :span="8" v-if="isAdmin"><el-card shadow="hover" class="shortcut" @click="onMenu('users')"><el-icon><UserFilled/></el-icon><b>用户管理</b><span>创建教师和学生账号</span></el-card></el-col>
+          </el-row>
+        </section>
+
+        <section v-else-if="activeMenu==='classes'">
+          <div class="page-heading"><div><h1>班级管理</h1><p>维护年级和班级，创建学生账号时关联班级，考试可按班级发布。</p></div></div>
+          <el-card shadow="never" class="form-card"><template #header><b>新增班级</b></template><el-form inline><el-form-item label="班级代码"><el-input v-model="classForm.classCode"/></el-form-item><el-form-item label="班级名称"><el-input v-model="classForm.className"/></el-form-item><el-form-item label="年级"><el-input v-model="classForm.gradeName"/></el-form-item><el-button type="primary" @click="createClass">保存班级</el-button></el-form></el-card>
+          <el-card shadow="never"><el-table :data="classes"><el-table-column prop="id" label="ID" width="80"/><el-table-column prop="classCode" label="班级代码"/><el-table-column prop="className" label="班级名称"/><el-table-column prop="gradeName" label="年级"/></el-table></el-card>
+        </section>
+
+        <section v-else-if="activeMenu==='courses'">
+          <div class="page-heading"><div><h1>课程管理</h1><p>管理计算机专业课程，为题库和考试提供课程归属。</p></div></div>
+          <el-card shadow="never" class="form-card"><template #header><b>新增课程</b></template><el-form inline><el-form-item label="课程代码"><el-input v-model="courseForm.code" placeholder="例如 MYSQL-01"/></el-form-item><el-form-item label="课程名称"><el-input v-model="courseForm.name"/></el-form-item><el-form-item label="说明"><el-input v-model="courseForm.description"/></el-form-item><el-button type="primary" @click="createCourse">保存课程</el-button></el-form></el-card>
+          <el-card shadow="never"><el-table :data="courses"><el-table-column prop="id" label="ID" width="80"/><el-table-column prop="code" label="课程代码"/><el-table-column prop="name" label="课程名称"/><el-table-column prop="description" label="说明"/></el-table></el-card>
+        </section>
+
+        <section v-else-if="activeMenu==='tags'">
+          <div class="page-heading"><div><h1>题目标签</h1><p>建立灵活标签，供题库检索、筛选和组卷使用。</p></div></div>
+          <el-card shadow="never" class="form-card"><template #header><b>创建标签</b></template><el-form inline><el-form-item label="标签名称"><el-input v-model="tagForm.name"/></el-form-item><el-form-item label="标签类别"><el-input v-model="tagForm.category"/></el-form-item><el-form-item label="颜色"><el-color-picker v-model="tagForm.color"/></el-form-item><el-button type="primary" @click="createTag">新增标签</el-button></el-form></el-card>
+          <el-card shadow="never"><el-table :data="tags"><el-table-column prop="id" label="ID" width="80"/><el-table-column prop="name" label="标签"><template #default="s"><el-tag>{{s.row.name}}</el-tag></template></el-table-column><el-table-column prop="category" label="类别"/><el-table-column prop="color" label="颜色"/></el-table></el-card>
+        </section>
+
+        <section v-else-if="activeMenu==='questions'">
+          <div class="page-heading"><div><h1>综合题库</h1><p>支持多题型维护、课程筛选和 AND / OR 多标签检索。</p></div></div>
+          <el-card shadow="never" class="form-card"><template #header><b>新增题目</b></template>
+            <el-form label-position="top">
+              <el-row :gutter="12"><el-col :span="6"><el-form-item label="所属课程"><el-select v-model="questionForm.courseId" placeholder="请选择课程"><el-option v-for="c in courses" :key="c.id" :label="c.name" :value="c.id"/></el-select></el-form-item></el-col>
+              <el-col :span="6"><el-form-item label="题型"><el-select v-model="questionForm.type"><el-option v-for="t in [{v:'SINGLE_CHOICE',l:'单选题'},{v:'MULTIPLE_CHOICE',l:'多选题'},{v:'TRUE_FALSE',l:'判断题'},{v:'FILL_BLANK',l:'填空题'},{v:'COMMAND',l:'命令练习'},{v:'SQL',l:'SQL练习'},{v:'PROGRAM',l:'程序设计'},{v:'SHORT_ANSWER',l:'简答题'}]" :key="t.v" :label="t.l" :value="t.v"/></el-select></el-form-item></el-col>
+              <el-col :span="6"><el-form-item label="难度"><el-select v-model="questionForm.difficulty"><el-option label="简单" value="EASY"/><el-option label="中等" value="MEDIUM"/><el-option label="困难" value="HARD"/></el-select></el-form-item></el-col>
+              <el-col :span="6"><el-form-item label="默认分值"><el-input-number v-model="questionForm.defaultScore" :min="1" :max="100"/></el-form-item></el-col></el-row>
+              <el-form-item label="题目标题"><el-input v-model="questionForm.title" placeholder="请输入题目标题"/></el-form-item>
+              <el-form-item label="题目内容"><el-input v-model="questionForm.content" type="textarea" :rows="3"/></el-form-item>
+              <el-row :gutter="12"><el-col :span="12"><el-form-item label="选项 JSON（选择题使用）"><el-input v-model="questionForm.optionsJson" type="textarea" :rows="3"/></el-form-item></el-col><el-col :span="12"><el-form-item label="标准答案 JSON（必须是合法 JSON）"><el-input v-model="questionForm.answerJson" type="textarea" :rows="3"/></el-form-item></el-col></el-row>
+              <el-form-item label="解析"><el-input v-model="questionForm.analysis"/></el-form-item>
+              <el-form-item label="题目标签"><el-select v-model="questionForm.tagIds" multiple collapse-tags placeholder="选择多个标签"><el-option v-for="t in tags" :key="t.id" :label="t.name" :value="t.id"/></el-select></el-form-item>
+              <el-button type="primary" @click="createQuestion">保存题目</el-button>
+            </el-form>
+          </el-card>
+          <el-card shadow="never"><template #header><div class="card-header"><b>题目检索</b><el-button @click="loadQuestions">查询</el-button></div></template>
+            <el-form inline><el-form-item label="课程"><el-select v-model="questionFilter.courseId" clearable><el-option v-for="c in courses" :key="c.id" :label="c.name" :value="c.id"/></el-select></el-form-item><el-form-item label="题型"><el-select v-model="questionFilter.type" clearable><el-option v-for="t in ['SINGLE_CHOICE','MULTIPLE_CHOICE','TRUE_FALSE','FILL_BLANK','COMMAND','SQL','PROGRAM','SHORT_ANSWER']" :key="t" :label="questionTypeLabel(t)" :value="t"/></el-select></el-form-item><el-form-item label="关键词"><el-input v-model="questionFilter.keyword" placeholder="题目标题关键词"/></el-form-item></el-form>
+            <el-form inline><el-form-item label="标签"><el-select v-model="questionFilter.tagIds" multiple collapse-tags><el-option v-for="t in tags" :key="t.id" :label="t.name" :value="t.id"/></el-select></el-form-item><el-form-item label="匹配关系"><el-radio-group v-model="questionFilter.tagMode"><el-radio-button label="any">任一标签</el-radio-button><el-radio-button label="all">全部标签</el-radio-button></el-radio-group></el-form-item></el-form>
+            <el-table :data="questions"><el-table-column prop="id" label="ID" width="70"/><el-table-column prop="title" label="题目标题" min-width="220"/><el-table-column prop="type" label="题型"><template #default="s">{{questionTypeLabel(s.row.type)}}</template></el-table-column><el-table-column prop="difficulty" label="难度" width="90"/><el-table-column prop="defaultScore" label="分值" width="70"/><el-table-column label="标签" min-width="180"><template #default="s"><el-tag v-for="id in s.row.tagIds" :key="id" size="small" class="tag-gap">{{tags.find(t=>t.id===id)?.name || id}}</el-tag></template></el-table-column></el-table>
+          </el-card>
+        </section>
+
+        <section v-else-if="activeMenu==='papers'">
+          <div class="page-heading"><div><h1>手动组卷</h1><p>先检索题目，再勾选题目组成试卷。每题使用题库默认分值。</p></div></div>
+          <el-card shadow="never" class="form-card"><template #header><b>试卷基本信息</b></template><el-form inline><el-form-item label="试卷名称"><el-input v-model="paperForm.title"/></el-form-item><el-form-item label="所属课程"><el-select v-model="paperForm.courseId"><el-option v-for="c in courses" :key="c.id" :label="c.name" :value="c.id"/></el-select></el-form-item><el-form-item label="说明"><el-input v-model="paperForm.description"/></el-form-item></el-form></el-card>
+          <el-card shadow="never"><template #header><div class="card-header"><b>从题库选择题目</b><el-button @click="loadQuestions">刷新题库</el-button></div></template><el-table :data="questions" @selection-change="onPaperSelectionChange"><el-table-column type="selection" width="50"/><el-table-column prop="id" label="ID" width="80"/><el-table-column prop="title" label="题目" min-width="250"/><el-table-column prop="type" label="题型"><template #default="s">{{questionTypeLabel(s.row.type)}}</template></el-table-column><el-table-column prop="defaultScore" label="默认分值"/></el-table><div class="paper-footer"><span>已选择 {{paperForm.questionIds.length}} 道题</span><el-button type="primary" @click="createPaper">生成试卷并保存</el-button></div></el-card>
+          <el-card shadow="never"><template #header><b>已建试卷</b></template><el-table :data="papers"><el-table-column prop="id" label="ID" width="80"/><el-table-column prop="title" label="试卷名称"/><el-table-column prop="totalScore" label="总分"/><el-table-column prop="status" label="状态"/></el-table></el-card>
+        </section>
+
+        <section v-else-if="activeMenu==='exams'">
+          <div class="page-heading"><div><h1>考试管理</h1><p>将试卷发布为测试，管理考试进度、阅卷与成绩公布。</p></div></div>
+          <el-card shadow="never" class="form-card"><template #header><b>发布新考试</b></template>
+            <el-form label-position="top"><el-row :gutter="14"><el-col :span="8"><el-form-item label="关联试卷"><el-select v-model="examForm.paperId"><el-option v-for="p in papers" :key="p.id" :label="p.title+'（'+p.totalScore+'分）'" :value="p.id"/></el-select></el-form-item></el-col><el-col :span="8"><el-form-item label="考试名称"><el-input v-model="examForm.title"/></el-form-item></el-col><el-col :span="8"><el-form-item label="考试时长（分钟）"><el-input-number v-model="examForm.durationMinutes" :min="1" :max="300"/></el-form-item></el-col></el-row>
+              <el-row :gutter="14"><el-col :span="8"><el-form-item label="开始时间"><el-date-picker v-model="examForm.startTime" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" placeholder="开始时间"/></el-form-item></el-col><el-col :span="8"><el-form-item label="结束时间"><el-date-picker v-model="examForm.endTime" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" placeholder="结束时间"/></el-form-item></el-col><el-col :span="8"><el-form-item label="最多考试次数"><el-input-number v-model="examForm.maxAttempts" :min="1" :max="5"/></el-form-item></el-col></el-row>
+              <el-form-item label="考试班级"><el-select v-model="examForm.classIds" multiple collapse-tags placeholder="不选择表示全校学生可见"><el-option v-for="c in classes" :key="c.id" :label="c.className" :value="c.id"/></el-select><div class="muted">指定班级后，仅关联班级的学生可参加。</div></el-form-item>
+              <el-button type="primary" @click="createExam">发布考试</el-button>
+            </el-form>
+          </el-card>
+          <el-card shadow="never"><template #header><b>考试列表</b></template><el-table :data="exams"><el-table-column prop="id" label="ID" width="70"/><el-table-column prop="title" label="考试名称"/><el-table-column prop="startTime" label="开始时间"/><el-table-column prop="endTime" label="结束时间"/><el-table-column prop="durationMinutes" label="时长"/><el-table-column prop="status" label="状态"/><el-table-column label="操作" width="230"><template #default="s"><el-button size="small" @click="openGrading(s.row.id)">答卷/阅卷</el-button><el-button size="small" type="success" @click="publishScores(s.row.id)">公布成绩</el-button><el-button size="small" @click="loadAnalysis(s.row.id)">分析</el-button></template></el-table-column></el-table></el-card>
+          <el-card v-if="analysis" shadow="never" class="analysis-card"><template #header><b>考试统计</b></template><el-row :gutter="16"><el-col :span="4">参考人数：<b>{{analysis.participants}}</b></el-col><el-col :span="4">平均分：<b>{{analysis.average}}</b></el-col><el-col :span="4">最高分：<b>{{analysis.highest}}</b></el-col><el-col :span="4">最低分：<b>{{analysis.lowest}}</b></el-col><el-col :span="4">及格人数：<b>{{analysis.passCount}}</b></el-col><el-col :span="4">及格率：<b>{{analysis.passRate}}%</b></el-col></el-row><el-divider/><div class="score-bands"><b>成绩分段</b><el-tag v-for="(count,band) in analysis.scoreBands" :key="band" effect="plain">{{band}}分：{{count}}人</el-tag></div></el-card>
+        </section>
+
+        <section v-else-if="activeMenu==='take'">
+          <div class="page-heading"><div><h1>参加考试</h1><p>考试开始后进入答题，作答过程可手动保存。</p></div><el-button @click="loadAvailableExams">刷新考试</el-button></div>
+          <el-card shadow="never"><el-table :data="exams"><el-table-column prop="title" label="考试名称"/><el-table-column prop="startTime" label="开始时间"/><el-table-column prop="endTime" label="结束时间"/><el-table-column prop="durationMinutes" label="时长（分钟）"/><el-table-column label="操作"><template #default="s"><el-button type="primary" @click="startExam(s.row)">进入考试</el-button><el-button @click="showResult(s.row)">查看成绩</el-button></template></el-table-column></el-table></el-card>
+        </section>
+
+        <section v-else-if="activeMenu==='take' || activeMenu==='exam-paper'">
+          <el-empty description="请选择一场考试"/>
+        </section>
+
+        <section v-else-if="activeMenu==='grading'">
+          <div class="page-heading"><div><h1>阅卷中心</h1><p>查看答卷并处理程序设计、SQL 和简答类待人工阅卷题目。</p></div></div>
+          <el-card shadow="never"><template #header><b>答卷列表</b></template><el-table :data="attempts"><el-table-column prop="id" label="答卷ID"/><el-table-column prop="userId" label="学生ID"/><el-table-column prop="status" label="状态"/><el-table-column prop="objectiveScore" label="客观题得分"/><el-table-column prop="finalScore" label="当前总分"/><el-table-column label="操作"><template #default="s"><el-button size="small" type="primary" @click="selectAttempt(s.row.id)">阅卷</el-button></template></el-table-column></el-table></el-card>
+          <el-card v-if="selectedAttempt" shadow="never" class="form-card"><template #header><b>答卷 {{selectedAttempt}} · 主观题评分</b></template><div v-for="a in gradingAnswers" :key="a.answerId" class="grade-item"><b>{{a.title}}</b><div class="muted">学生答案：{{a.answerText || '未作答'}}</div><div class="grade-line"><span>满分 {{a.maxScore}} 分</span><el-input-number :id="'grade-'+a.answerId" :min="0" :max="a.maxScore" :model-value="a.currentScore || 0"/></div></div><el-empty v-if="!gradingAnswers.length" description="当前答卷没有待阅主观题"/><el-button type="primary" :disabled="!gradingAnswers.length" @click="submitGrade">提交阅卷评分</el-button></el-card>
+        </section>
+
+        <section v-else-if="activeMenu==='users'">
+          <div class="page-heading"><div><h1>用户管理</h1><p>管理员创建教师和学生账号。初始密码应通过安全渠道交付并要求后续更改。</p></div></div>
+          <el-card shadow="never" class="form-card"><template #header><b>创建用户</b></template><el-form inline><el-form-item label="用户名"><el-input v-model="userForm.username"/></el-form-item><el-form-item label="初始密码"><el-input v-model="userForm.password" type="password" show-password/></el-form-item><el-form-item label="显示名称"><el-input v-model="userForm.displayName"/></el-form-item><el-form-item label="角色"><el-select v-model="userForm.role"><el-option label="教师" value="TEACHER"/><el-option label="学生" value="STUDENT"/><el-option label="管理员" value="ADMIN"/></el-select></el-form-item><el-form-item v-if="userForm.role==='STUDENT'" label="所属班级"><el-select v-model="userForm.classId" clearable placeholder="选择学生班级"><el-option v-for="c in classes" :key="c.id" :label="c.className" :value="c.id"/></el-select></el-form-item><el-button type="primary" @click="createUser">创建账号</el-button></el-form><small class="muted">密码至少 12 位。当前基础版尚未包含强制修改初始密码功能。</small></el-card>
+          <el-card shadow="never"><el-table :data="users"><el-table-column prop="id" label="ID"/><el-table-column prop="username" label="用户名"/><el-table-column prop="displayName" label="姓名"/><el-table-column prop="role" label="角色"/><el-table-column prop="enabled" label="启用"/></el-table></el-card>
+        </section>
+
+        <section v-else-if="activeMenu==='take' && currentExam">
+          <el-empty description="正在准备试卷"/>
+        </section>
+
+        <section v-if="lastResult" class="result-panel">
+          <el-alert title="答卷处理结果" type="success" :closable="true"><template #default>答卷状态：{{lastResult.status}}；当前得分：{{lastResult.score}} 分。若有主观题，最终成绩以教师阅卷并公布为准。</template></el-alert>
+        </section>
+      </el-main>
+    </el-container>
+  </el-container>
+
+  <div v-if="user && currentExam && activeMenu==='take'" class="exam-overlay">
+    <div class="exam-head"><div><b>{{currentExam.title}}</b><small>答卷编号 {{attemptId}} · 请合理安排时间</small></div><el-button @click="saveExamAnswers">保存答案</el-button></div>
+    <div class="exam-body">
+      <div v-for="q in examQuestions" :key="q.id" class="exam-question">
+        <div class="question-title"><b>{{q.sortNo}}. {{q.title}}</b><el-tag>{{q.score}} 分 · {{questionTypeLabel(q.type)}}</el-tag></div>
+        <p>{{q.content}}</p>
+        <div v-if="['SINGLE_CHOICE','TRUE_FALSE'].includes(q.type)">
+          <el-radio-group v-model="answers[q.id]" class="answer-options"><el-radio v-for="o in parseOptions(q.optionsJson)" :key="o.key || o.value" :value="o.key || o.value">{{o.key || o.value}}. {{o.text || o.label}}</el-radio><el-radio v-if="q.type==='TRUE_FALSE' && !parseOptions(q.optionsJson).length" value="true">正确</el-radio><el-radio v-if="q.type==='TRUE_FALSE' && !parseOptions(q.optionsJson).length" value="false">错误</el-radio></el-radio-group>
+        </div>
+        <div v-else-if="q.type==='MULTIPLE_CHOICE'"><el-input v-model="answers[q.id]" placeholder='请输入 JSON 数组，例如 ["A","C"]'/></div>
+        <div v-else><el-input v-model="answers[q.id]" type="textarea" :rows="5" placeholder="请输入答案；程序设计和 SQL 题在当前基础版本中提交后由教师人工阅卷。"/></div>
+      </div>
+    </div>
+    <div class="exam-foot"><span>共 {{examQuestions.length}} 题 · 已填写 {{Object.values(answers).filter(Boolean).length}} 题 · {{autosaveStatus}}</span><div><el-button @click="saveExamAnswers">保存进度</el-button><el-button type="danger" @click="submitExam">提交试卷</el-button></div></div>
+  </div>
+</template>
