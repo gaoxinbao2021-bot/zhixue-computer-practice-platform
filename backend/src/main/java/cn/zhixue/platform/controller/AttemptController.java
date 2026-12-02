@@ -177,7 +177,7 @@ public class AttemptController {
  }
  private List<PaperQuestion> studentPaperQuestions(Exam exam){
   List<PaperQuestion> qs=paperQuestions.selectList(new LambdaQueryWrapper<PaperQuestion>().eq(PaperQuestion::getPaperId,exam.getPaperId()).orderByAsc(PaperQuestion::getSortNo));
-  if(Boolean.TRUE.equals(exam.getShuffleQuestions()))Collections.shuffle(qs);
+  // Keep order stable for resume/autosave until per-attempt randomized ordering is persisted.
   return qs;
  }
  private List<PaperQuestionView> studentQuestions(Exam exam){
@@ -197,14 +197,21 @@ public class AttemptController {
  private boolean isObjective(String type){return Set.of("SINGLE_CHOICE","MULTIPLE_CHOICE","TRUE_FALSE","FILL_BLANK").contains(type);}
  private boolean equivalent(String submitted,String expected,String type){
   if(expected==null)return false;
-  if("FILL_BLANK".equals(type))return submitted.trim().equalsIgnoreCase(expected.trim());
+  if("FILL_BLANK".equals(type)){
+   String expectedValue=expected.trim();
+   try{JsonNode parsed=objectMapper.readTree(expectedValue);if(parsed.isTextual())expectedValue=parsed.asText();}catch(Exception ignored){}
+   return submitted.trim().equalsIgnoreCase(expectedValue);
+  }
   try{
-   JsonNode a=objectMapper.readTree(submitted);JsonNode b=objectMapper.readTree(expected);
+   JsonNode a=parseJsonOrText(submitted);JsonNode b=parseJsonOrText(expected);
    if(a.isArray()&&b.isArray()){
     List<String> aa=new ArrayList<>(),bb=new ArrayList<>();a.forEach(n->aa.add(n.asText()));b.forEach(n->bb.add(n.asText()));
     Collections.sort(aa);Collections.sort(bb);return aa.equals(bb);
    }
    return a.equals(b);
   }catch(Exception ex){return submitted.trim().equals(expected.trim());}
+ }
+ private JsonNode parseJsonOrText(String value) throws Exception {
+  try{return objectMapper.readTree(value);}catch(Exception ex){return objectMapper.getNodeFactory().textNode(value.trim());}
  }
 }
