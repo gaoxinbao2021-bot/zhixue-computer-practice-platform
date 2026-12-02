@@ -6,7 +6,11 @@
 - `GET /api/auth/me`：当前用户。
 - `GET /api/health`：服务健康检查。
 
-## 课程、标签和题库
+## 班级、课程、标签和题库
+- `GET/POST /api/classes`；`PUT /api/classes/{id}`：维护班级。
+- `GET /api/users`、`POST /api/users`：管理员维护账号；创建学生时可传 `classId`。
+
+
 - `GET/POST /api/courses`；`PUT /api/courses/{id}`
 - `GET/POST /api/tags`；`PUT/DELETE /api/tags/{id}`
 - `GET /api/questions?courseId=&type=&keyword=&tagIds=1,2&tagMode=all|any`
@@ -18,7 +22,7 @@
 ## 组卷与考试
 - `POST /api/papers`：手动选题组卷，items 数组内传 questionId、score。
 - `GET /api/papers`、`GET /api/papers/{id}`
-- `POST /api/exams`：发布考试，配置 startTime、endTime、durationMinutes、maxAttempts。
+- `POST /api/exams`：发布考试，配置 startTime、endTime、durationMinutes、maxAttempts、classIds；classIds 为空表示全校开放。
 - `GET /api/exams`：学生查询当前可参加考试。
 - `POST /api/exams/{id}/start`：开始或恢复考试。
 - `POST /api/exams/{id}/save`：自动保存答案。
