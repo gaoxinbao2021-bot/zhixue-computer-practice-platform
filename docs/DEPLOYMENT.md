@@ -49,3 +49,5 @@ Docker Compose 会启动独立的 `mysql-lab` MySQL 8.4 容器。该容器不映
 - 后端诊断端口默认绑定 `127.0.0.1:8080`，可通过 `BACKEND_HOST_PORT` 修改；日常浏览器访问应通过前端 Nginx。
 - MySQL Lab 数据持久化到单独的 `mysql_lab_data` 命名卷，且不发布宿主机端口。不要删除生产数据卷来升级应用。
 - 新安装使用更新后的 `schema.sql` 自动创建“每个学生至多一个 ACTIVE MySQL Lab 环境”的生成列唯一约束。已有数据库请在备份后人工执行 `backend/src/main/resources/db/migration/V1_0_2__mysql_lab_active_unique.sql`；该迁移不会由 MySQL 容器的初始化脚本自动执行。
+
+- MySQL Lab 使用独立的 `mysql-lab-net` 内部网络；只有后端服务和 mysql-lab 容器加入该网络，前端与业务 MySQL 不直接加入。后端仍连接默认业务网络，以访问业务库和可选的独立 Judge0 执行节点。
