@@ -21,3 +21,6 @@ Linux x86_64；Docker Engine 和 Docker Compose Plugin；建议从 4 核 CPU、8
 
 ## 生产上线前置
 此仓库当前是第一阶段工程基线，不等于完整生产验收。生产上线前必须完成 HTTPS/Nginx、密码修改/重置、数据权限（班级和课程归属）、审计日志、数据库备份恢复演练、并发压测、完整 Vue 前端、安全测试，以及代码沙箱和 SQL 实验隔离。MySQL init 脚本仅在首次创建空数据卷时运行；已有数据卷升级需使用正式迁移脚本，不可删除生产数据卷。
+## 可选在线编程执行服务
+在线 IDE 的代码运行适配器通过 Judge0 CE HTTP API 异步提交任务。请在独立 Linux 执行节点部署 Judge0，并按学校安全策略关闭不必要的网络访问、限制 CPU/内存/运行时间/输出大小和并发；不要将执行节点与业务数据库或业务容器共享高权限文件系统。
+在平台 `.env` 中设置 `JUDGE0_BASE_URL` 和 `JUDGE0_LANGUAGE_ID_C/CPP/JAVA/PYTHON/CSHARP`。语言 ID 应以所部署 Judge0 实例的 `GET /languages` 实际返回为准。可选设置 `JUDGE0_AUTH_TOKEN` 和资源限制参数。未配置时，在线运行接口返回服务未配置，不会在业务服务器本地执行代码。
