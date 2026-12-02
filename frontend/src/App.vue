@@ -816,7 +816,7 @@ onMounted(()=>{if(token.value)loadMe()})
             <template #footer><el-button @click="programCaseDialogVisible=false">取消</el-button><el-button type="primary" @click="saveProgramCases">保存测试点</el-button></template>
           </el-dialog>
           <el-dialog v-model="sqlCaseDialogVisible" title="SQL 题 · 数据库自动评测测试点" width="920px">
-            <el-alert type="info" :closable="false" show-icon title="每个测试点都会创建独立临时数据库。先执行初始化脚本，再执行学生 SQL，最后运行验证查询并比对结果。期望结果为 JSON 二维数组，例如 [[1,\"张三\"],[2,\"李四\"]]。"/>
+            <el-alert type="info" :closable="false" show-icon title="每个测试点都会创建独立临时数据库。先执行初始化脚本，再执行学生 SQL，最后运行验证查询并比对结果。期望结果为 JSON 二维数组，例如 [[1,&quot;张三&quot;],[2,&quot;李四&quot;]]。"/>
             <div v-for="(item,index) in sqlCases" :key="index" class="grade-item">
               <div class="card-header"><b>测试点 {{index+1}}</b><el-button type="danger" text @click="removeSqlCase(index)">删除</el-button></div>
               <el-form label-position="top">
