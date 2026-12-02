@@ -1,8 +1,25 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from './api'
-import { DataBoard, Reading, Collection, PriceTag, Files, Calendar, EditPen, Notebook, UserFilled, School } from '@element-plus/icons-vue'
+import * as monaco from 'monaco-editor'
+import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker'
+import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker'
+import cssWorker from 'monaco-editor/esm/vs/language/css/css.worker?worker'
+import htmlWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker'
+import tsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker'
+import 'monaco-editor/esm/vs/editor/editor.main.css'
+
+;(self as any).MonacoEnvironment = {
+  getWorker(_: unknown, label: string) {
+    if (label === 'json') return new jsonWorker()
+    if (label === 'css' || label === 'scss' || label === 'less') return new cssWorker()
+    if (label === 'html' || label === 'handlebars' || label === 'razor') return new htmlWorker()
+    if (label === 'typescript' || label === 'javascript') return new tsWorker()
+    return new editorWorker()
+  }
+}
+import { DataBoard, Reading, Collection, PriceTag, Files, Calendar, EditPen, Notebook, UserFilled, School, Monitor } from '@element-plus/icons-vue'
 
 type User = { userId: number; username: string; displayName: string; role: string }
 type Course = { id:number; code:string; name:string; description?:string }
@@ -12,6 +29,8 @@ type Exam = { id:number; paperId:number; title:string; startTime:string; endTime
 type Attempt = { id:number; examId:number; userId:number; status:string; finalScore:number; objectiveScore:number; submittedAt?:string }
 type PaperQuestion = { id:number; questionId:number; sortNo:number; type:string; title:string; content?:string; optionsJson?:string; score:number }
 type GradeAnswer = { answerId:number; paperQuestionId:number; title:string; type:string; answerText?:string; maxScore:number; currentScore:number; manualPending:boolean; teacherComment?:string }
+type CodeLanguage = { key:string; languageId:string }
+type CodeResult = { submissionId:number; status:string; language:string; stdout?:string; stderr?:string; compileOutput?:string; message?:string; time?:number; memory?:number }
 
 const token = ref(sessionStorage.getItem('zhixue_token') || '')
 const user = ref<User | null>(null)
@@ -36,6 +55,17 @@ let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
 const lastResult = ref<any>(null)
 const analysis = ref<any>(null)
 const users = ref<any[]>([])
+const ideContainer = ref<HTMLDivElement | null>(null)
+const runLanguages = ref<CodeLanguage[]>([])
+const ideLanguage = ref('c')
+const ideSource = ref('#include <stdio.h>\\n\\nint main(void) {\\n    printf(\"Hello, Zhixue!\\\\n\");\\n    return 0;\\n}')
+const ideStdin = ref('')
+const ideStatus = ref('执行节点尚未连接')
+const ideRunning = ref(false)
+const codeSubmissionId = ref<number | null>(null)
+const codeResult = ref<CodeResult | null>(null)
+let ideEditor: monaco.editor.IStandaloneCodeEditor | null = null
+let codePollTimer: ReturnType<typeof setTimeout> | undefined
 
 const loginForm = reactive({ username:'admin', password:'' })
 const courseForm = reactive({ code:'MYSQL-01', name:'MySQL数据库技术', description:'数据库基础与编程实训' })
@@ -52,7 +82,7 @@ const isAdmin = computed(() => user.value?.role === 'ADMIN')
 const isStudent = computed(() => user.value?.role === 'STUDENT')
 const currentMenuLabel = computed(() => ({
   overview:'工作台', courses:'课程管理', questions:'综合题库', tags:'标签管理',
-  papers:'手动组卷', exams:'考试管理', take:'参加考试', grading:'阅卷中心', users:'用户管理'
+  papers:'手动组卷', exams:'考试管理', take:'参加考试', grading:'阅卷中心', users:'用户管理', 'online-ide':'在线编程 IDE'
 }[activeMenu.value] || '工作台'))
 
 function errorText(error:any) {
@@ -171,7 +201,7 @@ watch(answers,()=>{
   if(autoSaveTimer)clearTimeout(autoSaveTimer)
   autoSaveTimer=setTimeout(()=>saveExamAnswers(false),1200)
 },{deep:true})
-onBeforeUnmount(()=>{if(autoSaveTimer)clearTimeout(autoSaveTimer)})
+onBeforeUnmount(()=>{if(autoSaveTimer)clearTimeout(autoSaveTimer);disposeIdeEditor()})
 async function submitExam(){
   if(!currentExam.value)return
   try{
@@ -226,6 +256,85 @@ async function createUser(){
   try{await api.post('/users',userForm);ElMessage.success('用户已创建');userForm.password='';await loadUsers()}
   catch(e){notifyError(e)}
 }
+async function loadCodeLanguages(){
+  try{
+    const {data}=await api.get('/code/languages')
+    runLanguages.value=data
+    if(data.length && !data.some((x:CodeLanguage)=>x.key===ideLanguage.value)) ideLanguage.value=data[0].key
+    if(!data.length) ideStatus.value='执行节点尚未配置语言 ID，请联系管理员'
+  }catch(e){ideStatus.value=errorText(e);notifyError(e)}
+}
+const codeSamples:Record<string,string>={
+  c:'#include <stdio.h>\\n\\nint main(void) {\\n    int a, b;\\n    if (scanf("%d %d", &a, &b) != 2) return 0;\\n    printf("%d\\\\n", a + b);\\n    return 0;\\n}',
+  cpp:'#include <iostream>\\nusing namespace std;\\n\\nint main() {\\n    int a, b;\\n    if (!(cin >> a >> b)) return 0;\\n    cout << a + b << endl;\\n    return 0;\\n}',
+  java:'import java.util.Scanner;\\n\\npublic class Main {\\n    public static void main(String[] args) {\\n        Scanner in = new Scanner(System.in);\\n        int a = in.nextInt();\\n        int b = in.nextInt();\\n        System.out.println(a + b);\\n    }\\n}',
+  python:'a, b = map(int, input().split())\\nprint(a + b)\\n',
+  csharp:'using System;\\n\\nclass Program {\\n    static void Main() {\\n        var parts = Console.ReadLine()!.Split();\\n        int a = int.Parse(parts[0]);\\n        int b = int.Parse(parts[1]);\\n        Console.WriteLine(a + b);\\n    }\\n}'
+}
+function mountIdeEditor(){
+  if(!ideContainer.value || ideEditor)return
+  ideEditor=monaco.editor.create(ideContainer.value,{
+    value:ideSource.value,
+    language:ideLanguage.value,
+    theme:'vs-dark',
+    automaticLayout:true,
+    fontSize:14,
+    lineHeight:22,
+    tabSize:4,
+    minimap:{enabled:false},
+    scrollBeyondLastLine:false,
+    fontFamily:'Cascadia Code, Consolas, monospace',
+    wordWrap:'on',
+    roundedSelection:false,
+    readOnly:false
+  })
+  ideEditor.onDidChangeModelContent(()=>{ideSource.value=ideEditor?.getValue() || ''})
+}
+function disposeIdeEditor(){
+  if(ideEditor){ideSource.value=ideEditor.getValue();ideEditor.dispose();ideEditor=null}
+  if(codePollTimer){clearTimeout(codePollTimer);codePollTimer=undefined}
+}
+async function openIde(){
+  await loadCodeLanguages()
+  await nextTick()
+  mountIdeEditor()
+}
+function changeIdeLanguage(language:string){
+  ideLanguage.value=language
+  if(ideEditor){
+    const model=ideEditor.getModel()
+    if(model)monaco.editor.setModelLanguage(model,language)
+    ideSource.value=codeSamples[language] || ''
+    ideEditor.setValue(ideSource.value)
+  }else ideSource.value=codeSamples[language] || ''
+}
+async function runCode(){
+  if(!runLanguages.value.some(x=>x.key===ideLanguage.value)){
+    ElMessage.warning('当前语言尚未在学校的 Judge0 执行节点配置')
+    return
+  }
+  try{
+    ideRunning.value=true;codeResult.value=null;ideStatus.value='正在提交代码…'
+    const {data}=await api.post('/code/submissions',{language:ideLanguage.value,sourceCode:ideEditor?.getValue() ?? ideSource.value,stdin:ideStdin.value})
+    codeSubmissionId.value=data.submissionId
+    ideStatus.value='代码已提交，等待编译运行…'
+    scheduleCodePoll()
+  }catch(e){ideRunning.value=false;ideStatus.value=errorText(e);notifyError(e)}
+}
+function scheduleCodePoll(){
+  if(codePollTimer)clearTimeout(codePollTimer)
+  codePollTimer=setTimeout(()=>{void refreshCodeResult(true)},1200)
+}
+async function refreshCodeResult(continuePolling=false){
+  if(!codeSubmissionId.value)return
+  try{
+    const {data}=await api.get(`/code/submissions/${codeSubmissionId.value}`)
+    codeResult.value=data;ideStatus.value=data.status
+    const pending=['QUEUED','PROCESSING','IN QUEUE','IN_QUEUE'].includes((data.status || '').toUpperCase())
+    if(pending && continuePolling){scheduleCodePoll();return}
+    ideRunning.value=pending
+  }catch(e){ideStatus.value=errorText(e);ideRunning.value=false;if(continuePolling)notifyError(e)}
+}
 function onMenu(key:string){
   activeMenu.value=key
   if(key==='courses')loadCourses()
@@ -272,11 +381,11 @@ onMounted(()=>{if(token.value)loadMe()})
           <el-menu-item index="tags"><el-icon><PriceTag/></el-icon><span>标签管理</span></el-menu-item>
           <el-menu-item index="papers"><el-icon><Files/></el-icon><span>手动组卷</span></el-menu-item>
           <el-menu-item index="exams"><el-icon><Calendar/></el-icon><span>考试管理</span></el-menu-item>
-          <el-menu-item index="grading"><el-icon><EditPen/></el-icon><span>阅卷中心</span></el-menu-item>
+          <el-menu-item index="grading"><el-icon><EditPen/></el-icon><span>阅卷中心</span></el-menu-item>\n          <el-menu-item index="online-ide"><el-icon><Monitor/></el-icon><span>在线编程 IDE</span></el-menu-item>
         </template>
         <template v-if="isStudent">
           <div class="side-caption">学生学习</div>
-          <el-menu-item index="take"><el-icon><Notebook/></el-icon><span>参加考试</span></el-menu-item>
+          <el-menu-item index="take"><el-icon><Notebook/></el-icon><span>参加考试</span></el-menu-item>\n          <el-menu-item index="online-ide"><el-icon><Monitor/></el-icon><span>在线编程 IDE</span></el-menu-item>
         </template>
         <template v-if="isAdmin">
           <div class="side-caption">系统管理</div>
@@ -369,6 +478,31 @@ onMounted(()=>{if(token.value)loadMe()})
           </el-card>
           <el-card shadow="never"><template #header><b>考试列表</b></template><el-table :data="exams"><el-table-column prop="id" label="ID" width="70"/><el-table-column prop="title" label="考试名称"/><el-table-column prop="startTime" label="开始时间"/><el-table-column prop="endTime" label="结束时间"/><el-table-column prop="durationMinutes" label="时长"/><el-table-column prop="status" label="状态"/><el-table-column label="操作" width="230"><template #default="s"><el-button size="small" @click="openGrading(s.row.id)">答卷/阅卷</el-button><el-button size="small" type="success" @click="publishScores(s.row.id)">公布成绩</el-button><el-button size="small" @click="loadAnalysis(s.row.id)">分析</el-button></template></el-table-column></el-table></el-card>
           <el-card v-if="analysis" shadow="never" class="analysis-card"><template #header><b>考试统计</b></template><el-row :gutter="16"><el-col :span="4">参考人数：<b>{{analysis.participants}}</b></el-col><el-col :span="4">平均分：<b>{{analysis.average}}</b></el-col><el-col :span="4">最高分：<b>{{analysis.highest}}</b></el-col><el-col :span="4">最低分：<b>{{analysis.lowest}}</b></el-col><el-col :span="4">及格人数：<b>{{analysis.passCount}}</b></el-col><el-col :span="4">及格率：<b>{{analysis.passRate}}%</b></el-col></el-row><el-divider/><div class="score-bands"><b>成绩分段</b><el-tag v-for="(count,band) in analysis.scoreBands" :key="band" effect="plain">{{band}}分：{{count}}人</el-tag></div></el-card>
+        </section>
+
+        <section v-else-if="activeMenu==='online-ide'">
+          <div class="page-heading"><div><h1>在线编程 IDE</h1><p>基于 Monaco Editor 的浏览器代码编辑器，代码运行由独立 Judge0 执行节点负责。</p></div><el-tag :type="runLanguages.length?'success':'warning'">{{runLanguages.length?'执行节点已配置':'执行节点未配置'}}</el-tag></div>
+          <el-alert v-if="!runLanguages.length" type="warning" :closable="false" show-icon title="在线执行服务尚未配置">
+            请管理员部署独立 Judge0 CE 节点，并在服务器 .env 配置 JUDGE0_BASE_URL 及 C、C++、Java、Python、C# 的语言 ID。编辑器可先用于编写代码，配置完成后即可运行。
+          </el-alert>
+          <el-card shadow="never" class="ide-card">
+            <div class="ide-toolbar">
+              <div class="ide-language"><span>编程语言</span><el-select v-model="ideLanguage" @change="changeIdeLanguage" style="width:150px"><el-option v-for="lang in runLanguages" :key="lang.key" :label="lang.key.toUpperCase()" :value="lang.key"/></el-select></div>
+              <div class="ide-actions"><el-button type="primary" :loading="ideRunning" :disabled="!runLanguages.length" @click="runCode">运行代码</el-button><el-button :disabled="!codeSubmissionId" @click="refreshCodeResult(false)">刷新结果</el-button></div>
+            </div>
+            <div ref="ideContainer" class="monaco-container"></div>
+            <div class="ide-input"><b>标准输入（stdin）</b><el-input v-model="ideStdin" type="textarea" :rows="3" placeholder="例如：10 20"/></div>
+            <div class="ide-output">
+              <div class="ide-output-head"><b>运行控制台</b><el-tag :type="ideRunning?'warning':codeResult?.status==='Accepted'?'success':'info'">{{ideStatus}}</el-tag></div>
+              <div v-if="codeResult" class="ide-output-grid">
+                <div><span>标准输出</span><pre>{{codeResult.stdout || '（无标准输出）'}}</pre></div>
+                <div v-if="codeResult.compileOutput || codeResult.stderr"><span>编译信息 / 错误输出</span><pre>{{codeResult.compileOutput || codeResult.stderr}}</pre></div>
+                <div v-if="codeResult.message"><span>运行信息</span><pre>{{codeResult.message}}</pre></div>
+                <small v-if="codeResult.time || codeResult.memory">运行时间：{{codeResult.time ?? '-'}} 秒 · 内存：{{codeResult.memory ?? '-'}} KB</small>
+              </div>
+              <el-empty v-else :image-size="48" description="运行结果将在这里显示"/>
+            </div>
+          </el-card>
         </section>
 
         <section v-else-if="activeMenu==='take'">
