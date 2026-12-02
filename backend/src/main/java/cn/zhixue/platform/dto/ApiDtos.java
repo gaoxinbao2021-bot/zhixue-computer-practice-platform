@@ -15,7 +15,7 @@ public final class ApiDtos {
  public record PaperRequest(@NotBlank String title,@NotNull Long courseId,String description,@NotEmpty List<PaperItemRequest> items){}
  public record ExamRequest(@NotNull Long paperId,@NotBlank String title,@NotNull LocalDateTime startTime,
    @NotNull LocalDateTime endTime,@NotNull @Min(1) Integer durationMinutes,@Min(1) Integer maxAttempts,
-   Boolean publishScores,Boolean shuffleQuestions){}
+   Boolean publishScores,Boolean shuffleQuestions,List<Long> classIds){}
  public record SubmitRequest(@NotNull Map<Long,String> answers){}
  public record GradeRequest(@NotNull Map<Long,Integer> scores,Map<Long,String> comments){}
  public record QuestionView(Long id,Long courseId,String type,String title,String content,String optionsJson,
