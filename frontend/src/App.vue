@@ -134,6 +134,7 @@ async function loadClasses(){
   if(selectedClassId.value && !data.some((c:any)=>c.id===selectedClassId.value))selectedClassId.value=undefined
   if(data.length && !selectedClassId.value)selectedClassId.value=data[0].id
 }
+function onClassRowChange(row:any){selectedClassId.value=row?.id;void loadClassStudents()}
 async function loadClassStudents(){
   try{
     const params:any={}
@@ -583,7 +584,7 @@ onMounted(()=>{if(token.value)loadMe()})
           </el-card>
           <el-card shadow="never">
             <template #header><b>班级列表</b></template>
-            <el-table :data="classes" highlight-current-row @current-change="(row:any)=>{selectedClassId=row?.id;loadClassStudents()}">
+            <el-table :data="classes" highlight-current-row @current-change="onClassRowChange">
               <el-table-column prop="id" label="ID" width="80"/>
               <el-table-column prop="classCode" label="班级代码"/>
               <el-table-column prop="className" label="班级名称"/>
