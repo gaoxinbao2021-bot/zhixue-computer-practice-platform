@@ -31,7 +31,7 @@ public class AttemptController {
  public AttemptController(ExamMapper exams,ExamAttemptMapper attempts,ExamPaperMapper papers,
    PaperQuestionMapper paperQuestions,ExamAnswerMapper answers,ExamClassMapper examClasses,ObjectMapper objectMapper){
   this.exams=exams;this.attempts=attempts;this.papers=papers;this.paperQuestions=paperQuestions;
-  this.answers=answers;this.objectMapper=objectMapper;
+  this.answers=answers;this.examClasses=examClasses;this.objectMapper=objectMapper;
  }
 
  @PostMapping("/exams/{examId}/start")
