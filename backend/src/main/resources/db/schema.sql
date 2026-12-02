@@ -94,8 +94,10 @@ CREATE TABLE IF NOT EXISTS mysql_lab_environment (
  db_username VARCHAR(64) NOT NULL UNIQUE,
  dataset VARCHAR(30) NOT NULL DEFAULT 'SCHOOL',
  status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+ active_user_id BIGINT GENERATED ALWAYS AS (CASE WHEN status='ACTIVE' THEN user_id ELSE NULL END) STORED,
  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
  last_active_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE KEY uk_lab_single_active_user(active_user_id),
  INDEX idx_lab_user_status(user_id,status),
  CONSTRAINT fk_lab_user FOREIGN KEY(user_id) REFERENCES sys_user(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

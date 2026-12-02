@@ -6,8 +6,9 @@ Linux x86_64；Docker Engine 和 Docker Compose Plugin；建议从 4 核 CPU、8
 1. 克隆：`git clone https://github.com/gaoxinbao2021-bot/zhixue-computer-practice-platform.git`
 2. 检出开发基线：`git checkout develop/v1.0-foundation`
 3. 复制环境变量：`cp .env.example .env`，用密码管理器生成强密码并替换示例值。
-4. 启动：`docker compose up -d --build`
-5. 检查：`docker compose ps`；`curl http://127.0.0.1:8080/api/health`
+4. 校验配置：`docker compose --env-file .env config --quiet`。
+5. 启动：`docker compose up -d --build`
+6. 检查：`docker compose ps`；`curl http://127.0.0.1:8080/api/health`
 6. 使用 .env 中的引导管理员账号调用 `POST /api/auth/login` 登录。
 
 ## IntelliJ IDEA 本地开发
@@ -40,3 +41,11 @@ Docker Compose 会启动独立的 `mysql-lab` MySQL 8.4 容器。该容器不映
 - 实验实例的 Event Scheduler 关闭，避免学生通过定时事件持续占用实验资源。
 - 同一个学生同时只能有一个 ACTIVE 环境，数据库通过生成列唯一索引约束；多副本部署仍需配置应用层协调和孤儿资源清理任务。
 - Judge0 适配器为每次提交显式设置 `enable_network=false`。执行节点自身仍须使用受支持的沙箱配置并定期更新镜像。
+
+
+## 端口暴露与数据卷
+- 前端 Nginx 通过 `FRONTEND_HOST_PORT`（默认 80）对外提供页面和同源 API 反向代理；生产环境应在前置网关启用 HTTPS。
+- 业务 MySQL 的宿主机映射默认绑定 `127.0.0.1:3306`，可通过 `MYSQL_HOST_PORT` 修改宿主机端口；不要将数据库端口直接暴露到公网。
+- 后端诊断端口默认绑定 `127.0.0.1:8080`，可通过 `BACKEND_HOST_PORT` 修改；日常浏览器访问应通过前端 Nginx。
+- MySQL Lab 数据持久化到单独的 `mysql_lab_data` 命名卷，且不发布宿主机端口。不要删除生产数据卷来升级应用。
+- 新安装使用更新后的 `schema.sql` 自动创建“每个学生至多一个 ACTIVE MySQL Lab 环境”的生成列唯一约束。已有数据库请在备份后人工执行 `backend/src/main/resources/db/migration/V1_0_2__mysql_lab_active_unique.sql`；该迁移不会由 MySQL 容器的初始化脚本自动执行。
