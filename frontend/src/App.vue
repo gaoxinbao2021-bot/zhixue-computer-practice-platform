@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from './api'
 import * as monaco from 'monaco-editor'
-import { DataBoard, Reading, Collection, PriceTag, Files, Calendar, EditPen, Notebook, UserFilled, School, Monitor } from '@element-plus/icons-vue'
+import { DataBoard, Reading, Collection, PriceTag, Files, Calendar, EditPen, Notebook, UserFilled, School, Monitor, Database } from '@element-plus/icons-vue'
 
 type User = { userId: number; username: string; displayName: string; role: string }
 type Course = { id:number; code:string; name:string; description?:string }
@@ -15,6 +15,8 @@ type PaperQuestion = { id:number; questionId:number; sortNo:number; type:string;
 type GradeAnswer = { answerId:number; paperQuestionId:number; title:string; type:string; answerText?:string; maxScore:number; currentScore:number; manualPending:boolean; teacherComment?:string }
 type CodeLanguage = { key:string; languageId:string }
 type CodeResult = { submissionId:number; status:string; language:string; stdout?:string; stderr?:string; compileOutput?:string; message?:string; time?:number; memory?:number }
+type MysqlLabEnvironment = { id:number; dataset:string; status:string; createdAt:string; lastActiveAt:string }
+type MysqlLabResult = { statementType:string; columns:string[]; rows:Record<string,unknown>[]; affectedRows?:number; elapsedMs:number; truncated:boolean }
 
 const token = ref(sessionStorage.getItem('zhixue_token') || '')
 const user = ref<User | null>(null)
@@ -50,6 +52,16 @@ const codeSubmissionId = ref<number | null>(null)
 const codeResult = ref<CodeResult | null>(null)
 let ideEditor: monaco.editor.IStandaloneCodeEditor | null = null
 let codePollTimer: ReturnType<typeof setTimeout> | undefined
+const mysqlLabAvailable = ref(false)
+const mysqlLabStatusMessage = ref('正在检查独立实验数据库配置…')
+const mysqlLabEnvironment = ref<MysqlLabEnvironment | null>(null)
+const mysqlLabDataset = ref('SCHOOL')
+const mysqlLabContainer = ref<HTMLDivElement | null>(null)
+const mysqlLabSource = ref('SELECT s.student_name, AVG(sc.score) AS avg_score\nFROM students s\nJOIN scores sc ON s.student_id = sc.student_id\nGROUP BY s.student_id, s.student_name\nORDER BY avg_score DESC;')
+const mysqlLabResult = ref<MysqlLabResult | null>(null)
+const mysqlLabError = ref('')
+const mysqlLabRunning = ref(false)
+let mysqlLabEditor: monaco.editor.IStandaloneCodeEditor | null = null
 
 const loginForm = reactive({ username:'admin', password:'' })
 const courseForm = reactive({ code:'MYSQL-01', name:'MySQL数据库技术', description:'数据库基础与编程实训' })
@@ -66,7 +78,7 @@ const isAdmin = computed(() => user.value?.role === 'ADMIN')
 const isStudent = computed(() => user.value?.role === 'STUDENT')
 const currentMenuLabel = computed(() => ({
   overview:'工作台', courses:'课程管理', questions:'综合题库', tags:'标签管理',
-  papers:'手动组卷', exams:'考试管理', take:'参加考试', grading:'阅卷中心', users:'用户管理', 'online-ide':'在线编程 IDE'
+  papers:'手动组卷', exams:'考试管理', take:'参加考试', grading:'阅卷中心', users:'用户管理', 'online-ide':'在线编程 IDE', 'mysql-lab':'MySQL 数据库实训'
 }[activeMenu.value] || '工作台'))
 
 function errorText(error:any) {
@@ -185,7 +197,7 @@ watch(answers,()=>{
   if(autoSaveTimer)clearTimeout(autoSaveTimer)
   autoSaveTimer=setTimeout(()=>saveExamAnswers(false),1200)
 },{deep:true})
-onBeforeUnmount(()=>{if(autoSaveTimer)clearTimeout(autoSaveTimer);disposeIdeEditor()})
+onBeforeUnmount(()=>{if(autoSaveTimer)clearTimeout(autoSaveTimer);disposeIdeEditor();disposeMysqlLabEditor()})
 async function submitExam(){
   if(!currentExam.value)return
   try{
@@ -278,6 +290,66 @@ function disposeIdeEditor(){
   if(ideEditor){ideSource.value=ideEditor.getValue();ideEditor.dispose();ideEditor=null}
   if(codePollTimer){clearTimeout(codePollTimer);codePollTimer=undefined}
 }
+function mountMysqlLabEditor(){
+  if(!mysqlLabContainer.value || mysqlLabEditor || !mysqlLabEnvironment.value)return
+  mysqlLabEditor=monaco.editor.create(mysqlLabContainer.value,{
+    value:mysqlLabSource.value,language:'sql',theme:'vs-dark',automaticLayout:true,
+    fontSize:14,lineHeight:22,tabSize:4,minimap:{enabled:false},scrollBeyondLastLine:false,
+    fontFamily:'Cascadia Code, Consolas, monospace',wordWrap:'on'
+  })
+  mysqlLabEditor.onDidChangeModelContent(()=>{mysqlLabSource.value=mysqlLabEditor?.getValue() || ''})
+}
+function disposeMysqlLabEditor(){
+  if(mysqlLabEditor){mysqlLabSource.value=mysqlLabEditor.getValue();mysqlLabEditor.dispose();mysqlLabEditor=null}
+}
+async function openMysqlLab(){
+  try{
+    const responses=await Promise.all([api.get('/mysql-lab/status'),api.get('/mysql-lab/current')])
+    mysqlLabAvailable.value=Boolean(responses[0].data.available)
+    mysqlLabEnvironment.value=responses[1].data || null
+    mysqlLabStatusMessage.value=mysqlLabAvailable.value
+      ? (mysqlLabEnvironment.value?'个人隔离数据库已就绪':'独立实验数据库已配置，可创建个人实验环境')
+      : '学校尚未配置独立 MySQL Lab 服务，请联系管理员'
+    if(mysqlLabEnvironment.value){await nextTick();mountMysqlLabEditor()}
+  }catch(e){mysqlLabAvailable.value=false;mysqlLabStatusMessage.value=errorText(e);notifyError(e)}
+}
+async function createMysqlLab(){
+  try{
+    mysqlLabRunning.value=true
+    const {data}=await api.post('/mysql-lab',{dataset:mysqlLabDataset.value})
+    mysqlLabEnvironment.value=data;mysqlLabResult.value=null;mysqlLabError.value=''
+    ElMessage.success('个人隔离数据库已创建')
+    await nextTick();mountMysqlLabEditor()
+  }catch(e){notifyError(e)}finally{mysqlLabRunning.value=false}
+}
+async function executeMysqlLab(){
+  if(!mysqlLabEnvironment.value || !mysqlLabEditor)return
+  mysqlLabRunning.value=true;mysqlLabError.value='';mysqlLabResult.value=null
+  try{
+    const {data}=await api.post('/mysql-lab/' + mysqlLabEnvironment.value.id + '/execute',{sql:mysqlLabEditor.getValue()})
+    mysqlLabResult.value=data
+  }catch(e){mysqlLabError.value=errorText(e);notifyError(e)}
+  finally{mysqlLabRunning.value=false}
+}
+async function resetMysqlLab(){
+  if(!mysqlLabEnvironment.value)return
+  try{
+    await ElMessageBox.confirm('重置将删除当前个人实验数据库中的所有表、视图、过程、函数和数据，并恢复所选示例数据。','重置实验环境',{type:'warning'})
+    mysqlLabRunning.value=true
+    const {data}=await api.post('/mysql-lab/' + mysqlLabEnvironment.value.id + '/reset')
+    mysqlLabEnvironment.value=data;mysqlLabResult.value=null;mysqlLabError.value=''
+    ElMessage.success('实验数据库已重置')
+  }catch(e:any){if(e!=='cancel')notifyError(e)}finally{mysqlLabRunning.value=false}
+}
+async function closeMysqlLab(){
+  if(!mysqlLabEnvironment.value)return
+  try{
+    await ElMessageBox.confirm('关闭后将删除个人实验数据库及其数据，且不能恢复。','关闭实验环境',{type:'warning'})
+    await api.delete('/mysql-lab/' + mysqlLabEnvironment.value.id)
+    disposeMysqlLabEditor();mysqlLabEnvironment.value=null;mysqlLabResult.value=null
+    ElMessage.success('实验环境已关闭')
+  }catch(e:any){if(e!=='cancel')notifyError(e)}
+}
 async function openIde(){
   await loadCodeLanguages()
   await nextTick()
@@ -329,6 +401,10 @@ function onMenu(key:string){
   if(key==='exams'){loadPapers();loadManagedExams()}
   if(key==='take')loadAvailableExams()
   if(key==='users'){loadUsers();loadClasses()}
+  if(key==='online-ide'){disposeMysqlLabEditor();void openIde()}
+  else disposeIdeEditor()
+  if(key==='mysql-lab'){void openMysqlLab()}
+  else disposeMysqlLabEditor()
 }
 onMounted(()=>{if(token.value)loadMe()})
 </script>
@@ -365,11 +441,15 @@ onMounted(()=>{if(token.value)loadMe()})
           <el-menu-item index="tags"><el-icon><PriceTag/></el-icon><span>标签管理</span></el-menu-item>
           <el-menu-item index="papers"><el-icon><Files/></el-icon><span>手动组卷</span></el-menu-item>
           <el-menu-item index="exams"><el-icon><Calendar/></el-icon><span>考试管理</span></el-menu-item>
-          <el-menu-item index="grading"><el-icon><EditPen/></el-icon><span>阅卷中心</span></el-menu-item>\n          <el-menu-item index="online-ide"><el-icon><Monitor/></el-icon><span>在线编程 IDE</span></el-menu-item>
+          <el-menu-item index="grading"><el-icon><EditPen/></el-icon><span>阅卷中心</span></el-menu-item>
+          <el-menu-item index="online-ide"><el-icon><Monitor/></el-icon><span>在线编程 IDE</span></el-menu-item>
+          <el-menu-item index="mysql-lab"><el-icon><Database/></el-icon><span>MySQL 数据库实训</span></el-menu-item>
         </template>
         <template v-if="isStudent">
           <div class="side-caption">学生学习</div>
-          <el-menu-item index="take"><el-icon><Notebook/></el-icon><span>参加考试</span></el-menu-item>\n          <el-menu-item index="online-ide"><el-icon><Monitor/></el-icon><span>在线编程 IDE</span></el-menu-item>
+          <el-menu-item index="take"><el-icon><Notebook/></el-icon><span>参加考试</span></el-menu-item>
+          <el-menu-item index="online-ide"><el-icon><Monitor/></el-icon><span>在线编程 IDE</span></el-menu-item>
+          <el-menu-item index="mysql-lab"><el-icon><Database/></el-icon><span>MySQL 数据库实训</span></el-menu-item>
         </template>
         <template v-if="isAdmin">
           <div class="side-caption">系统管理</div>
