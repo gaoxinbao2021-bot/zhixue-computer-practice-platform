@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from './api'
 import { DataBoard, Reading, Collection, PriceTag, Files, Calendar, EditPen, Notebook, UserFilled, School } from '@element-plus/icons-vue'
@@ -31,6 +31,8 @@ const currentExam = ref<Exam | null>(null)
 const attemptId = ref<number | null>(null)
 const examQuestions = ref<PaperQuestion[]>([])
 const answers = reactive<Record<number,string>>({})
+const autosaveStatus = ref('尚未开始作答')
+let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
 const lastResult = ref<any>(null)
 const analysis = ref<any>(null)
 const users = ref<any[]>([])
@@ -146,7 +148,8 @@ async function startExam(exam:Exam){
     const {data}=await api.post(`/exams/${exam.id}/start`)
     currentExam.value=exam;attemptId.value=data.attemptId;examQuestions.value=data.questions
     Object.keys(answers).forEach(k=>delete answers[Number(k)])
-    await loadQuestionsForAttempt(exam.id)
+    for(const [key,value] of Object.entries(data.savedAnswers || {})) answers[Number(key)]=String(value)
+    autosaveStatus.value=Object.keys(data.savedAnswers || {}).length?'已恢复上次保存的答案':'答题内容将在输入后自动保存'
     activeMenu.value='take'
   }catch(e){notifyError(e)}
 }
@@ -154,16 +157,27 @@ async function loadQuestionsForAttempt(examId:number){
   const {data}=await api.get(`/exams/${examId}/questions`)
   examQuestions.value=data
 }
-async function saveExamAnswers(){
-  if(!currentExam.value)return
-  try{await api.post(`/exams/${currentExam.value.id}/save`,{answers});ElMessage.success('答题内容已保存')}
-  catch(e){notifyError(e)}
+async function saveExamAnswers(showToast=true){
+  if(!currentExam.value || !attemptId.value)return
+  try{
+    await api.post(`/exams/${currentExam.value.id}/save`,{answers})
+    autosaveStatus.value='已自动保存 '+new Date().toLocaleTimeString()
+    if(showToast)ElMessage.success('答题内容已保存')
+  }catch(e){autosaveStatus.value='保存失败，请检查网络并重试';if(showToast)notifyError(e)}
 }
+watch(answers,()=>{
+  if(!currentExam.value || !attemptId.value)return
+  autosaveStatus.value='有未保存的修改…'
+  if(autoSaveTimer)clearTimeout(autoSaveTimer)
+  autoSaveTimer=setTimeout(()=>saveExamAnswers(false),1200)
+},{deep:true})
+onBeforeUnmount(()=>{if(autoSaveTimer)clearTimeout(autoSaveTimer)})
 async function submitExam(){
   if(!currentExam.value)return
   try{
     await ElMessageBox.confirm('确认提交试卷？提交后不能继续修改答案。','交卷确认',{type:'warning'})
-    const {data}=await api.post(`/exams/${currentExam.value.id}/submit`,{answers})
+    const {data}=if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=undefined}
+    await api.post(`/exams/${currentExam.value.id}/submit`,{answers})
     lastResult.value=data;currentExam.value=null;attemptId.value=null
     ElMessage.success(data.status==='PENDING_REVIEW'?'已交卷，主观题等待教师阅卷':'已交卷，客观题自动评分完成')
     activeMenu.value='overview'
@@ -402,6 +416,6 @@ onMounted(()=>{if(token.value)loadMe()})
         <div v-else><el-input v-model="answers[q.id]" type="textarea" :rows="5" placeholder="请输入答案；程序设计和 SQL 题在当前基础版本中提交后由教师人工阅卷。"/></div>
       </div>
     </div>
-    <div class="exam-foot"><span>共 {{examQuestions.length}} 题 · 已填写 {{Object.values(answers).filter(Boolean).length}} 题</span><div><el-button @click="saveExamAnswers">保存进度</el-button><el-button type="danger" @click="submitExam">提交试卷</el-button></div></div>
+    <div class="exam-foot"><span>共 {{examQuestions.length}} 题 · 已填写 {{Object.values(answers).filter(Boolean).length}} 题 · {{autosaveStatus}}</span><div><el-button @click="saveExamAnswers">保存进度</el-button><el-button type="danger" @click="submitExam">提交试卷</el-button></div></div>
   </div>
 </template>
