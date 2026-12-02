@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from './api'
-import { DataBoard, Reading, Collection, PriceTag, Files, Calendar, EditPen, Notebook, UserFilled } from '@element-plus/icons-vue'
+import { DataBoard, Reading, Collection, PriceTag, Files, Calendar, EditPen, Notebook, UserFilled, School } from '@element-plus/icons-vue'
 
 type User = { userId: number; username: string; displayName: string; role: string }
 type Course = { id:number; code:string; name:string; description?:string }
@@ -18,6 +18,7 @@ const user = ref<User | null>(null)
 const activeMenu = ref('overview')
 const loading = ref(false)
 const courses = ref<Course[]>([])
+const classes = ref<any[]>([])
 const tags = ref<Tag[]>([])
 const questions = ref<Question[]>([])
 const papers = ref<any[]>([])
@@ -36,12 +37,13 @@ const users = ref<any[]>([])
 
 const loginForm = reactive({ username:'admin', password:'' })
 const courseForm = reactive({ code:'MYSQL-01', name:'MySQL数据库技术', description:'数据库基础与编程实训' })
+const classForm = reactive({ classCode:'JSJ-2026-01', className:'计算机1班', gradeName:'2026级' })
 const tagForm = reactive({ name:'数据库编程', category:'技能标签', color:'#2878c8' })
 const questionForm = reactive({ courseId:0, type:'SINGLE_CHOICE', title:'', content:'', optionsJson:'[{"key":"A","text":"选项A"},{"key":"B","text":"选项B"},{"key":"C","text":"选项C"},{"key":"D","text":"选项D"}]', answerJson:'"A"', analysis:'', difficulty:'MEDIUM', defaultScore:5, tagIds:[] as number[] })
 const questionFilter = reactive({ courseId:undefined as number|undefined, type:'', keyword:'', tagIds:[] as number[], tagMode:'any' })
 const paperForm = reactive({ title:'MySQL阶段测试', courseId:0, description:'阶段教学测试', questionIds:[] as number[] })
-const examForm = reactive({ paperId:0, title:'MySQL阶段测试', startTime:'', endTime:'', durationMinutes:60, maxAttempts:1, publishScores:false, shuffleQuestions:false })
-const userForm = reactive({ username:'teacher01', password:'', displayName:'任课教师', role:'TEACHER' })
+const examForm = reactive({ paperId:0, title:'MySQL阶段测试', startTime:'', endTime:'', durationMinutes:60, maxAttempts:1, publishScores:false, shuffleQuestions:false, classIds:[] as number[] })
+const userForm = reactive({ username:'teacher01', password:'', displayName:'任课教师', role:'TEACHER', classId:undefined as number|undefined })
 
 const isTeacher = computed(() => ['ADMIN','TEACHER'].includes(user.value?.role || ''))
 const isAdmin = computed(() => user.value?.role === 'ADMIN')
@@ -84,11 +86,13 @@ function logout() {
 }
 async function loadOverview() {
   const tasks=[loadCourses(),loadTags(),loadQuestions()]
-  if(isTeacher.value) tasks.push(loadPapers(),loadManagedExams())
+  if(isTeacher.value) tasks.push(loadPapers(),loadManagedExams(),loadClasses())
   if(isStudent.value) tasks.push(loadAvailableExams())
   await Promise.allSettled(tasks)
 }
 async function loadCourses(){const {data}=await api.get('/courses');courses.value=data}
+async function loadClasses(){const {data}=await api.get('/classes');classes.value=data}
+async function createClass(){try{await api.post('/classes',classForm);ElMessage.success('班级已创建');await loadClasses()}catch(e){notifyError(e)}}
 async function loadTags(){const {data}=await api.get('/tags');tags.value=data}
 async function loadQuestions(){
   const params:any={tagMode:questionFilter.tagMode}
@@ -132,7 +136,7 @@ async function loadAvailableExams(){const {data}=await api.get('/exams');exams.v
 async function createExam(){
   try{
     if(!examForm.paperId)throw new Error('请选择试卷')
-    await api.post('/exams',{...examForm,startTime:examForm.startTime,endTime:examForm.endTime})
+    await api.post('/exams',{...examForm,startTime:examForm.startTime,endTime:examForm.endTime,classIds:examForm.classIds})
     ElMessage.success('考试已发布');await loadManagedExams()
   }catch(e){notifyError(e)}
 }
@@ -210,12 +214,13 @@ async function createUser(){
 function onMenu(key:string){
   activeMenu.value=key
   if(key==='courses')loadCourses()
+  if(key==='classes')loadClasses()
   if(key==='tags')loadTags()
   if(key==='questions'){loadCourses();loadTags();loadQuestions()}
   if(key==='papers'){loadCourses();loadQuestions();loadPapers()}
   if(key==='exams'){loadPapers();loadManagedExams()}
   if(key==='take')loadAvailableExams()
-  if(key==='users')loadUsers()
+  if(key==='users'){loadUsers();loadClasses()}
 }
 onMounted(()=>{if(token.value)loadMe()})
 </script>
@@ -246,6 +251,7 @@ onMounted(()=>{if(token.value)loadMe()})
         <el-menu-item index="overview"><el-icon><DataBoard/></el-icon><span>工作台</span></el-menu-item>
         <template v-if="isTeacher">
           <div class="side-caption">教学资源</div>
+          <el-menu-item index="classes"><el-icon><School/></el-icon><span>班级管理</span></el-menu-item>
           <el-menu-item index="courses"><el-icon><Reading/></el-icon><span>课程管理</span></el-menu-item>
           <el-menu-item index="questions"><el-icon><Collection/></el-icon><span>综合题库</span></el-menu-item>
           <el-menu-item index="tags"><el-icon><PriceTag/></el-icon><span>标签管理</span></el-menu-item>
@@ -287,6 +293,12 @@ onMounted(()=>{if(token.value)loadMe()})
             <el-col :span="8" v-if="isStudent"><el-card shadow="hover" class="shortcut" @click="onMenu('take')"><el-icon><Notebook/></el-icon><b>参加考试</b><span>查看当前可参加的考试</span></el-card></el-col>
             <el-col :span="8" v-if="isAdmin"><el-card shadow="hover" class="shortcut" @click="onMenu('users')"><el-icon><UserFilled/></el-icon><b>用户管理</b><span>创建教师和学生账号</span></el-card></el-col>
           </el-row>
+        </section>
+
+        <section v-else-if="activeMenu==='classes'">
+          <div class="page-heading"><div><h1>班级管理</h1><p>维护年级和班级，创建学生账号时关联班级，考试可按班级发布。</p></div></div>
+          <el-card shadow="never" class="form-card"><template #header><b>新增班级</b></template><el-form inline><el-form-item label="班级代码"><el-input v-model="classForm.classCode"/></el-form-item><el-form-item label="班级名称"><el-input v-model="classForm.className"/></el-form-item><el-form-item label="年级"><el-input v-model="classForm.gradeName"/></el-form-item><el-button type="primary" @click="createClass">保存班级</el-button></el-form></el-card>
+          <el-card shadow="never"><el-table :data="classes"><el-table-column prop="id" label="ID" width="80"/><el-table-column prop="classCode" label="班级代码"/><el-table-column prop="className" label="班级名称"/><el-table-column prop="gradeName" label="年级"/></el-table></el-card>
         </section>
 
         <section v-else-if="activeMenu==='courses'">
@@ -336,7 +348,7 @@ onMounted(()=>{if(token.value)loadMe()})
           <el-card shadow="never" class="form-card"><template #header><b>发布新考试</b></template>
             <el-form label-position="top"><el-row :gutter="14"><el-col :span="8"><el-form-item label="关联试卷"><el-select v-model="examForm.paperId"><el-option v-for="p in papers" :key="p.id" :label="p.title+'（'+p.totalScore+'分）'" :value="p.id"/></el-select></el-form-item></el-col><el-col :span="8"><el-form-item label="考试名称"><el-input v-model="examForm.title"/></el-form-item></el-col><el-col :span="8"><el-form-item label="考试时长（分钟）"><el-input-number v-model="examForm.durationMinutes" :min="1" :max="300"/></el-form-item></el-col></el-row>
               <el-row :gutter="14"><el-col :span="8"><el-form-item label="开始时间"><el-date-picker v-model="examForm.startTime" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" placeholder="开始时间"/></el-form-item></el-col><el-col :span="8"><el-form-item label="结束时间"><el-date-picker v-model="examForm.endTime" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" placeholder="结束时间"/></el-form-item></el-col><el-col :span="8"><el-form-item label="最多考试次数"><el-input-number v-model="examForm.maxAttempts" :min="1" :max="5"/></el-form-item></el-col></el-row>
-              <el-form-item><el-checkbox v-model="examForm.shuffleQuestions">随机题目顺序（当前基础版尚未持久化随机顺序）</el-checkbox></el-form-item>
+              <el-form-item label="考试班级"><el-select v-model="examForm.classIds" multiple collapse-tags placeholder="不选择表示全校学生可见"><el-option v-for="c in classes" :key="c.id" :label="c.className" :value="c.id"/></el-select><div class="muted">指定班级后，仅关联班级的学生可参加。</div></el-form-item>
               <el-button type="primary" @click="createExam">发布考试</el-button>
             </el-form>
           </el-card>
@@ -361,7 +373,7 @@ onMounted(()=>{if(token.value)loadMe()})
 
         <section v-else-if="activeMenu==='users'">
           <div class="page-heading"><div><h1>用户管理</h1><p>管理员创建教师和学生账号。初始密码应通过安全渠道交付并要求后续更改。</p></div></div>
-          <el-card shadow="never" class="form-card"><template #header><b>创建用户</b></template><el-form inline><el-form-item label="用户名"><el-input v-model="userForm.username"/></el-form-item><el-form-item label="初始密码"><el-input v-model="userForm.password" type="password" show-password/></el-form-item><el-form-item label="显示名称"><el-input v-model="userForm.displayName"/></el-form-item><el-form-item label="角色"><el-select v-model="userForm.role"><el-option label="教师" value="TEACHER"/><el-option label="学生" value="STUDENT"/><el-option label="管理员" value="ADMIN"/></el-select></el-form-item><el-button type="primary" @click="createUser">创建账号</el-button></el-form><small class="muted">密码至少 12 位。当前基础版尚未包含强制修改初始密码功能。</small></el-card>
+          <el-card shadow="never" class="form-card"><template #header><b>创建用户</b></template><el-form inline><el-form-item label="用户名"><el-input v-model="userForm.username"/></el-form-item><el-form-item label="初始密码"><el-input v-model="userForm.password" type="password" show-password/></el-form-item><el-form-item label="显示名称"><el-input v-model="userForm.displayName"/></el-form-item><el-form-item label="角色"><el-select v-model="userForm.role"><el-option label="教师" value="TEACHER"/><el-option label="学生" value="STUDENT"/><el-option label="管理员" value="ADMIN"/></el-select></el-form-item><el-form-item v-if="userForm.role==='STUDENT'" label="所属班级"><el-select v-model="userForm.classId" clearable placeholder="选择学生班级"><el-option v-for="c in classes" :key="c.id" :label="c.className" :value="c.id"/></el-select></el-form-item><el-button type="primary" @click="createUser">创建账号</el-button></el-form><small class="muted">密码至少 12 位。当前基础版尚未包含强制修改初始密码功能。</small></el-card>
           <el-card shadow="never"><el-table :data="users"><el-table-column prop="id" label="ID"/><el-table-column prop="username" label="用户名"/><el-table-column prop="displayName" label="姓名"/><el-table-column prop="role" label="角色"/><el-table-column prop="enabled" label="启用"/></el-table></el-card>
         </section>
 
