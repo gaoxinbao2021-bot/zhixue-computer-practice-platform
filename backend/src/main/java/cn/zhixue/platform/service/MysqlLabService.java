@@ -30,6 +30,12 @@ public class MysqlLabService {
         this.environments = environments;
     }
 
+    public boolean available() {
+        return !isBlank(properties.getAdminUrl()) && !isBlank(properties.getAdminUsername())
+            && !isBlank(properties.getAdminPassword()) && properties.getCredentialSecret() != null
+            && properties.getCredentialSecret().getBytes(StandardCharsets.UTF_8).length >= 32;
+    }
+
     public EnvironmentView current(UserPrincipal user) {
         MysqlLabEnvironment env = environments.selectOne(new LambdaQueryWrapper<MysqlLabEnvironment>()
             .eq(MysqlLabEnvironment::getUserId, user.getId())
@@ -189,9 +195,7 @@ public class MysqlLabService {
     }
 
     private void ensureConfigured() {
-        if (isBlank(properties.getAdminUrl()) || isBlank(properties.getAdminUsername())
-            || isBlank(properties.getAdminPassword()) || properties.getCredentialSecret() == null
-            || properties.getCredentialSecret().getBytes(StandardCharsets.UTF_8).length < 32) {
+        if (!available()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                 "MySQL Lab 独立数据库尚未配置，请设置 MYSQL_LAB_ADMIN_URL、账号密码和至少32字节的 MYSQL_LAB_CREDENTIAL_SECRET");
         }
