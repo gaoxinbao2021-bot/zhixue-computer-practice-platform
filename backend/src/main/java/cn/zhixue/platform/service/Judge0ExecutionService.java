@@ -11,6 +11,8 @@ import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.client.RestClientException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -20,12 +22,14 @@ public class Judge0ExecutionService {
     private final Judge0Properties properties;
     private final CodeSubmissionMapper submissions;
     private final RestClient.Builder restClientBuilder;
+    private final ObjectMapper objectMapper;
 
     public Judge0ExecutionService(Judge0Properties properties, CodeSubmissionMapper submissions,
-                                  RestClient.Builder restClientBuilder) {
+                                  RestClient.Builder restClientBuilder, ObjectMapper objectMapper) {
         this.properties = properties;
         this.submissions = submissions;
         this.restClientBuilder = restClientBuilder;
+        this.objectMapper = objectMapper;
     }
 
     public List<LanguageView> languages() {
@@ -85,6 +89,8 @@ public class Judge0ExecutionService {
         } catch (RestClientResponseException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                 "代码执行节点返回错误 (" + ex.getStatusCode().value() + ")");
+        } catch (RestClientException ex) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "无法连接代码执行节点");
         }
     }
 
@@ -116,6 +122,8 @@ public class Judge0ExecutionService {
         } catch (RestClientResponseException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                 "读取执行结果失败 (" + ex.getStatusCode().value() + ")");
+        } catch (RestClientException ex) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "无法连接代码执行节点");
         }
     }
 
@@ -140,7 +148,7 @@ public class Judge0ExecutionService {
     }
 
     private String toJson(Map<String,Object> value) {
-        try { return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(value); }
+        try { return objectMapper.writeValueAsString(value); }
         catch (Exception ignored) { return "{}"; }
     }
     private String stringValue(Object value) { return value == null ? null : Objects.toString(value); }
