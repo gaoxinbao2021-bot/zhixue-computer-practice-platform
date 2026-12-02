@@ -16,9 +16,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Override protected void doFilterInternal(HttpServletRequest req,HttpServletResponse res,FilterChain chain) throws ServletException,IOException {
         String h=req.getHeader("Authorization");
         if(h!=null&&h.startsWith("Bearer ")) try {
-            String name=jwt.subject(h.substring(7));
+            String token=h.substring(7);
+            String name=jwt.subject(token);
+            int tokenVersion=jwt.tokenVersion(token);
             User u=users.selectOne(new LambdaQueryWrapper<User>().eq(User::getUsername,name));
-            if(u!=null&&Boolean.TRUE.equals(u.getEnabled())) {
+            int currentVersion=u==null||u.getTokenVersion()==null?0:u.getTokenVersion();
+            if(u!=null&&Boolean.TRUE.equals(u.getEnabled())&&tokenVersion==currentVersion) {
                 UserPrincipal p=new UserPrincipal(u);
                 SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(p,null,p.getAuthorities()));
                 String path=req.getRequestURI();

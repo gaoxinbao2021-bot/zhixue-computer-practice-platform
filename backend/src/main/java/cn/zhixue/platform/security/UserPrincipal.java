@@ -16,11 +16,13 @@ public class UserPrincipal implements UserDetails {
     private final Long classId;
     private final boolean enabled;
     private final boolean mustChangePassword;
+    private final int tokenVersion;
     public UserPrincipal(User user) {
         id=user.getId(); username=user.getUsername(); password=user.getPasswordHash();
         role=user.getRole(); displayName=user.getDisplayName(); classId=user.getClassId();
         enabled=Boolean.TRUE.equals(user.getEnabled());
         mustChangePassword=Boolean.TRUE.equals(user.getMustChangePassword());
+        tokenVersion=user.getTokenVersion()==null?0:user.getTokenVersion();
     }
     @Override public Collection<? extends GrantedAuthority> getAuthorities() {
         return List.of(new SimpleGrantedAuthority("ROLE_"+role));

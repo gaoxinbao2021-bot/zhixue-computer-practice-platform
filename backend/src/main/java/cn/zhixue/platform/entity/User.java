@@ -12,6 +12,7 @@ public class User {
     private String role;
     private Boolean enabled;
     private Boolean mustChangePassword;
+    private Integer tokenVersion;
     private Long classId;
     private LocalDateTime createdAt;
 }

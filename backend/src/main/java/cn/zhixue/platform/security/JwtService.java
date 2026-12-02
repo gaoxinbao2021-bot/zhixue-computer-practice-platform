@@ -18,10 +18,14 @@ public class JwtService {
     }
     public String generate(UserPrincipal p) {
         Instant now=Instant.now();
-        return Jwts.builder().subject(p.getUsername()).claim("uid",p.getId()).claim("role",p.getRole())
+        return Jwts.builder().subject(p.getUsername()).claim("uid",p.getId()).claim("role",p.getRole()).claim("ver",p.getTokenVersion())
             .issuedAt(Date.from(now)).expiration(Date.from(now.plus(expireMinutes,ChronoUnit.MINUTES))).signWith(key).compact();
     }
     public String subject(String token) {
         return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload().getSubject();
+    }
+    public int tokenVersion(String token) {
+        Object value = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload().get("ver");
+        return value instanceof Number number ? number.intValue() : 0;
     }
 }

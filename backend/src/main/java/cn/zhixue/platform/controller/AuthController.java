@@ -43,6 +43,7 @@ public class AuthController {
    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"新密码不能与当前密码相同");
   u.setPasswordHash(encoder.encode(req.newPassword()));
   u.setMustChangePassword(false);
+  u.setTokenVersion((u.getTokenVersion()==null?0:u.getTokenVersion())+1);
   users.updateById(u);
   UserPrincipal updated=new UserPrincipal(u);
   audit.record(updated,"PASSWORD_CHANGED","AUTH","USER",u.getId(),"用户修改了自己的登录密码");

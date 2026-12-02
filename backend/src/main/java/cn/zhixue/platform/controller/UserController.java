@@ -81,7 +81,8 @@ public class UserController {
  public Map<String,Object> resetPassword(@PathVariable Long id,@AuthenticationPrincipal UserPrincipal actor){
   User u=users.selectById(id);if(u==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"用户不存在");
   String temporary=passwords.generate();
-  u.setPasswordHash(encoder.encode(temporary));u.setMustChangePassword(true);users.updateById(u);
+  u.setPasswordHash(encoder.encode(temporary));u.setMustChangePassword(true);
+  u.setTokenVersion((u.getTokenVersion()==null?0:u.getTokenVersion())+1);users.updateById(u);
   audit.record(actor,"PASSWORD_RESET","USER","USER",id,"管理员重置用户密码，要求首次登录修改");
   return Map.of("userId",id,"username",u.getUsername(),"temporaryPassword",temporary,"mustChangePassword",true);
  }
