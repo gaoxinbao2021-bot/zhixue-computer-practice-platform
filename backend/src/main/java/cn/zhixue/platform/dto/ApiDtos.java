@@ -6,7 +6,7 @@ import java.util.Map;
 public final class ApiDtos {
  private ApiDtos(){}
  public record LoginRequest(@NotBlank String username,@NotBlank String password){}
- public record LoginResponse(String token,Long userId,String username,String displayName,String role){}
+ public record LoginResponse(String token,Long userId,String username,String displayName,String role,boolean mustChangePassword){}
  public record CourseRequest(@NotBlank String code,@NotBlank String name,String description){}
  public record TagRequest(@NotBlank String name,String category,String color){}
  public record QuestionRequest(@NotNull Long courseId,@NotBlank String type,@NotBlank String title,String content,

@@ -4,6 +4,7 @@ import cn.zhixue.platform.dto.ApiDtos.*;
 import cn.zhixue.platform.entity.*;
 import cn.zhixue.platform.mapper.*;
 import cn.zhixue.platform.security.UserPrincipal;
+import cn.zhixue.platform.service.CourseAccessService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -20,15 +21,22 @@ public class QuestionController {
  private final QuestionMapper questions;
  private final QuestionTagMapper relations;
  private final TagMapper tags;
- public QuestionController(QuestionMapper questions,QuestionTagMapper relations,TagMapper tags){
-  this.questions=questions;this.relations=relations;this.tags=tags;
+ private final CourseAccessService courseAccess;
+ public QuestionController(QuestionMapper questions,QuestionTagMapper relations,TagMapper tags,CourseAccessService courseAccess){
+  this.questions=questions;this.relations=relations;this.tags=tags;this.courseAccess=courseAccess;
  }
 
  @GetMapping
  public List<QuestionView> list(@RequestParam(required=false) Long courseId,
    @RequestParam(required=false) String type,@RequestParam(required=false) String keyword,
-   @RequestParam(required=false) String tagIds,@RequestParam(defaultValue="any") String tagMode){
+   @RequestParam(required=false) String tagIds,@RequestParam(defaultValue="any") String tagMode,
+   @AuthenticationPrincipal UserPrincipal actor){
+  List<Long> visibleCourseIds=courseAccess.visibleCourseIds(actor);
+  if(courseId!=null&&!visibleCourseIds.contains(courseId))
+   throw new ResponseStatusException(HttpStatus.FORBIDDEN,"无权检索该课程题目");
+  if(visibleCourseIds.isEmpty())return List.of();
   var query=new LambdaQueryWrapper<Question>().eq(Question::getStatus,"ACTIVE")
+   .in(Question::getCourseId,visibleCourseIds)
    .eq(courseId!=null,Question::getCourseId,courseId)
    .eq(type!=null&&!type.isBlank(),Question::getType,type==null?null:type.toUpperCase(Locale.ROOT))
    .like(keyword!=null&&!keyword.isBlank(),Question::getTitle,keyword)
@@ -51,6 +59,7 @@ public class QuestionController {
  @Transactional
  @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
  public QuestionView create(@Valid @RequestBody QuestionRequest req,@AuthenticationPrincipal UserPrincipal user){
+  courseAccess.requireManageAccess(req.courseId(),user);
   Question q=from(req);q.setCreatedBy(user.getId());q.setStatus("ACTIVE");questions.insert(q);
   replaceTags(q.getId(),req.tagIds());return view(q);
  }
@@ -61,6 +70,7 @@ public class QuestionController {
  public QuestionView update(@PathVariable Long id,@Valid @RequestBody QuestionRequest req,@AuthenticationPrincipal UserPrincipal user){
   Question old=questions.selectById(id);if(old==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"题目不存在");
   ensureOwner(old,user);
+  courseAccess.requireManageAccess(req.courseId(),user);
   Question q=from(req);q.setId(id);q.setCreatedBy(old.getCreatedBy());q.setStatus(old.getStatus());questions.updateById(q);
   replaceTags(id,req.tagIds());return view(q);
  }

@@ -5,7 +5,8 @@ CREATE TABLE IF NOT EXISTS school_class (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS sys_user (
  id BIGINT PRIMARY KEY AUTO_INCREMENT, username VARCHAR(64) NOT NULL UNIQUE, password_hash VARCHAR(100) NOT NULL,
- display_name VARCHAR(100) NOT NULL, role VARCHAR(20) NOT NULL, enabled TINYINT(1) NOT NULL DEFAULT 1, class_id BIGINT NULL,
+ display_name VARCHAR(100) NOT NULL, role VARCHAR(20) NOT NULL, enabled TINYINT(1) NOT NULL DEFAULT 1,
+ must_change_password TINYINT(1) NOT NULL DEFAULT 0, class_id BIGINT NULL,
  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
  CONSTRAINT fk_user_class FOREIGN KEY(class_id) REFERENCES school_class(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -100,4 +101,14 @@ CREATE TABLE IF NOT EXISTS mysql_lab_environment (
  UNIQUE KEY uk_lab_single_active_user(active_user_id),
  INDEX idx_lab_user_status(user_id,status),
  CONSTRAINT fk_lab_user FOREIGN KEY(user_id) REFERENCES sys_user(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+CREATE TABLE IF NOT EXISTS sys_audit_log (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT, actor_user_id BIGINT NULL, actor_username VARCHAR(64),
+ action VARCHAR(64) NOT NULL, module VARCHAR(64) NOT NULL, target_type VARCHAR(64), target_id BIGINT NULL,
+ detail VARCHAR(1000), ip_address VARCHAR(64), user_agent VARCHAR(255),
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ INDEX idx_audit_created(created_at), INDEX idx_audit_actor(actor_user_id,created_at),
+ INDEX idx_audit_module(module,created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

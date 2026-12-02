@@ -3,6 +3,7 @@ import cn.zhixue.platform.dto.ApiDtos.*;
 import cn.zhixue.platform.entity.*;
 import cn.zhixue.platform.mapper.*;
 import cn.zhixue.platform.security.UserPrincipal;
+import cn.zhixue.platform.service.CourseAccessService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -14,9 +15,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 @RestController @RequestMapping("/api/papers")
 public class PaperController {
- private final ExamPaperMapper papers;private final PaperQuestionMapper items;private final QuestionMapper questions;private final CourseMapper courses;
- public PaperController(ExamPaperMapper papers,PaperQuestionMapper items,QuestionMapper questions,CourseMapper courses){
-  this.papers=papers;this.items=items;this.questions=questions;this.courses=courses;
+ private final ExamPaperMapper papers;private final PaperQuestionMapper items;private final QuestionMapper questions;private final CourseMapper courses;private final CourseAccessService courseAccess;
+ public PaperController(ExamPaperMapper papers,PaperQuestionMapper items,QuestionMapper questions,CourseMapper courses,CourseAccessService courseAccess){
+  this.papers=papers;this.items=items;this.questions=questions;this.courses=courses;this.courseAccess=courseAccess;
  }
  @GetMapping @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
  public List<ExamPaper> list(@AuthenticationPrincipal UserPrincipal user){
@@ -26,7 +27,7 @@ public class PaperController {
  }
  @PostMapping @Transactional @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
  public ExamPaper create(@Valid @RequestBody PaperRequest req,@AuthenticationPrincipal UserPrincipal user){
-  if(courses.selectById(req.courseId())==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"课程不存在");
+  courseAccess.requireManageAccess(req.courseId(),user);
   int total=0;
   for(PaperItemRequest pi:req.items()){
    Question q=questions.selectById(pi.questionId());
