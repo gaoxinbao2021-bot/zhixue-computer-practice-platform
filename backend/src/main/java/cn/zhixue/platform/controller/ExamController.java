@@ -60,7 +60,11 @@ public class ExamController {
  }
  @GetMapping("/manage")
  @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
- public List<Exam> manage(){return exams.selectList(null);}
+ public List<Exam> manage(@AuthenticationPrincipal UserPrincipal user){
+  LambdaQueryWrapper<Exam> query=new LambdaQueryWrapper<Exam>().orderByDesc(Exam::getId);
+  if(!"ADMIN".equals(user.getRole()))query.eq(Exam::getCreatedBy,user.getId());
+  return exams.selectList(query);
+ }
  @GetMapping("/{id}/questions")
  @PreAuthorize("hasRole('STUDENT')")
  public List<PaperQuestionView> questions(@PathVariable Long id,@AuthenticationPrincipal UserPrincipal user){

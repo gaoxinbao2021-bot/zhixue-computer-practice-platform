@@ -5,6 +5,7 @@ import cn.zhixue.platform.entity.*;
 import cn.zhixue.platform.mapper.*;
 import cn.zhixue.platform.security.UserPrincipal;
 import cn.zhixue.platform.service.ObjectiveAnswerMatcher;
+import cn.zhixue.platform.service.ExamAccessService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -26,11 +27,12 @@ public class AttemptController {
  private final ExamAnswerMapper answers;
  private final ExamClassMapper examClasses;
  private final ObjectiveAnswerMatcher answerMatcher;
+ private final ExamAccessService examAccess;
 
  public AttemptController(ExamMapper exams,ExamAttemptMapper attempts,ExamPaperMapper papers,
-   PaperQuestionMapper paperQuestions,ExamAnswerMapper answers,ExamClassMapper examClasses,ObjectiveAnswerMatcher answerMatcher){
+   PaperQuestionMapper paperQuestions,ExamAnswerMapper answers,ExamClassMapper examClasses,ObjectiveAnswerMatcher answerMatcher,ExamAccessService examAccess){
   this.exams=exams;this.attempts=attempts;this.papers=papers;this.paperQuestions=paperQuestions;
-  this.answers=answers;this.examClasses=examClasses;this.answerMatcher=answerMatcher;
+  this.answers=answers;this.examClasses=examClasses;this.answerMatcher=answerMatcher;this.examAccess=examAccess;
  }
 
  @PostMapping("/exams/{examId}/start")
@@ -111,9 +113,11 @@ public class AttemptController {
  @PostMapping("/attempts/{attemptId}/grade")
  @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
  @Transactional
- public ScoreView grade(@PathVariable Long attemptId,@Valid @RequestBody GradeRequest req){
+ public ScoreView grade(@PathVariable Long attemptId,@Valid @RequestBody GradeRequest req,
+   @AuthenticationPrincipal UserPrincipal user){
   ExamAttempt attempt=attempts.selectById(attemptId);
   if(attempt==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"答卷不存在");
+  examAccess.requireManageAccess(attempt.getExamId(),user);
   List<ExamAnswer> list=answers.selectList(new LambdaQueryWrapper<ExamAnswer>().eq(ExamAnswer::getAttemptId,attemptId));
   int total=0;
   for(ExamAnswer answer:list){
@@ -136,8 +140,9 @@ public class AttemptController {
  @PostMapping("/exams/{examId}/publish-scores")
  @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
  @Transactional
- public Exam publishScores(@PathVariable Long examId){
+ public Exam publishScores(@PathVariable Long examId,@AuthenticationPrincipal UserPrincipal user){
   Exam exam=requireExam(examId);
+  examAccess.requireManageAccess(examId,user);
   if(LocalDateTime.now().isBefore(exam.getEndTime()))
    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"考试尚未结束，暂不能公布正式成绩");
   long pending=attempts.selectCount(new LambdaQueryWrapper<ExamAttempt>().eq(ExamAttempt::getExamId,examId).eq(ExamAttempt::getStatus,"PENDING_REVIEW"));
@@ -159,8 +164,9 @@ public class AttemptController {
 
  @GetMapping("/exams/{examId}/analysis")
  @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
- public Map<String,Object> analysis(@PathVariable Long examId){
+ public Map<String,Object> analysis(@PathVariable Long examId,@AuthenticationPrincipal UserPrincipal user){
   requireExam(examId);
+  examAccess.requireManageAccess(examId,user);
   List<ExamAttempt> list=attempts.selectList(new LambdaQueryWrapper<ExamAttempt>().eq(ExamAttempt::getExamId,examId).eq(ExamAttempt::getStatus,"GRADED"));
   if(list.isEmpty())return Map.of("participants",0,"average",0,"highest",0,"lowest",0,"passCount",0,"passRate",0,"scoreBands",Map.of());
   int sum=list.stream().mapToInt(a->a.getFinalScore()==null?0:a.getFinalScore()).sum();
