@@ -23,6 +23,7 @@ services:
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_LAB_ROOT_PASSWORD:?Set MYSQL_LAB_ROOT_PASSWORD in .env}
+      MYSQL_ROOT_HOST: '%'
       TZ: Asia/Shanghai
     command: ["--character-set-server=utf8mb4","--collation-server=utf8mb4_0900_ai_ci","--max-connections=300","--event-scheduler=OFF"]
     volumes:
