@@ -65,3 +65,5 @@
 - `POST /api/users/{id}/reset-password` 管理员重置并获取一次性临时密码；用户首次登录强制改密。
 - `POST /api/auth/change-password` 当前用户修改密码，newPassword 至少12位。
 - `GET /api/audit-logs?limit=100` 管理员查询最近操作审计，最多500条。
+
+- `GET /api/users/students?classId={id}`：教师只查询本人创建班级的学生；管理员可以查询全校或指定班级学生。班级管理页提供学生花名册。

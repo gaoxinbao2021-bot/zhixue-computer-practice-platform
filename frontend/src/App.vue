@@ -24,6 +24,8 @@ const activeMenu = ref('overview')
 const loading = ref(false)
 const courses = ref<Course[]>([])
 const classes = ref<any[]>([])
+const classStudents = ref<any[]>([])
+const selectedClassId = ref<number | undefined>(undefined)
 const tags = ref<Tag[]>([])
 const questions = ref<Question[]>([])
 const papers = ref<any[]>([])
@@ -127,8 +129,26 @@ async function loadOverview() {
   await Promise.allSettled(tasks)
 }
 async function loadCourses(){const {data}=await api.get('/courses');courses.value=data}
-async function loadClasses(){const {data}=await api.get('/classes');classes.value=data}
-async function createClass(){try{await api.post('/classes',classForm);ElMessage.success('班级已创建');await loadClasses()}catch(e){notifyError(e)}}
+async function loadClasses(){
+  const {data}=await api.get('/classes');classes.value=data
+  if(selectedClassId.value && !data.some((c:any)=>c.id===selectedClassId.value))selectedClassId.value=undefined
+  if(data.length && !selectedClassId.value)selectedClassId.value=data[0].id
+}
+async function loadClassStudents(){
+  try{
+    const params:any={}
+    if(selectedClassId.value)params.classId=selectedClassId.value
+    const {data}=await api.get('/users/students',{params})
+    classStudents.value=data
+  }catch(e){notifyError(e)}
+}
+async function createClass(){
+  try{
+    const {data}=await api.post('/classes',classForm)
+    ElMessage.success('班级已创建');await loadClasses()
+    selectedClassId.value=data.id;await loadClassStudents()
+  }catch(e){notifyError(e)}
+}
 async function loadTags(){const {data}=await api.get('/tags');tags.value=data}
 async function loadQuestions(){
   const params:any={tagMode:questionFilter.tagMode}
@@ -457,7 +477,7 @@ async function refreshCodeResult(continuePolling=false){
 function onMenu(key:string){
   activeMenu.value=key
   if(key==='courses')loadCourses()
-  if(key==='classes')loadClasses()
+  if(key==='classes'){await loadClasses();await loadClassStudents()}
   if(key==='tags')loadTags()
   if(key==='questions'){loadCourses();loadTags();loadQuestions()}
   if(key==='papers'){loadCourses();loadQuestions();loadPapers()}
@@ -551,9 +571,47 @@ onMounted(()=>{if(token.value)loadMe()})
         </section>
 
         <section v-else-if="activeMenu==='classes'">
-          <div class="page-heading"><div><h1>班级管理</h1><p>维护年级和班级，创建学生账号时关联班级，考试可按班级发布。</p></div></div>
-          <el-card shadow="never" class="form-card"><template #header><b>新增班级</b></template><el-form inline><el-form-item label="班级代码"><el-input v-model="classForm.classCode"/></el-form-item><el-form-item label="班级名称"><el-input v-model="classForm.className"/></el-form-item><el-form-item label="年级"><el-input v-model="classForm.gradeName"/></el-form-item><el-button type="primary" @click="createClass">保存班级</el-button></el-form></el-card>
-          <el-card shadow="never"><el-table :data="classes"><el-table-column prop="id" label="ID" width="80"/><el-table-column prop="classCode" label="班级代码"/><el-table-column prop="className" label="班级名称"/><el-table-column prop="gradeName" label="年级"/></el-table></el-card>
+          <div class="page-heading"><div><h1>班级管理</h1><p>教师只能管理本人创建的班级；管理员可维护全校班级。可按班级查看学生名单。</p></div></div>
+          <el-card shadow="never" class="form-card" v-if="isTeacher">
+            <template #header><b>新增班级</b></template>
+            <el-form inline>
+              <el-form-item label="班级代码"><el-input v-model="classForm.classCode"/></el-form-item>
+              <el-form-item label="班级名称"><el-input v-model="classForm.className"/></el-form-item>
+              <el-form-item label="年级"><el-input v-model="classForm.gradeName"/></el-form-item>
+              <el-button type="primary" @click="createClass">保存班级</el-button>
+            </el-form>
+          </el-card>
+          <el-card shadow="never">
+            <template #header><b>班级列表</b></template>
+            <el-table :data="classes" highlight-current-row @current-change="(row:any)=>{selectedClassId=row?.id;loadClassStudents()}">
+              <el-table-column prop="id" label="ID" width="80"/>
+              <el-table-column prop="classCode" label="班级代码"/>
+              <el-table-column prop="className" label="班级名称"/>
+              <el-table-column prop="gradeName" label="年级"/>
+            </el-table>
+          </el-card>
+          <el-card shadow="never" class="form-card">
+            <template #header><b>{{classes.find((c:any)=>c.id===selectedClassId)?.className || '班级'}} · 学生花名册</b></template>
+            <div class="form-line">
+              <el-select v-model="selectedClassId" clearable placeholder="选择班级" style="width:260px" @change="loadClassStudents">
+                <el-option v-for="c in classes" :key="c.id" :label="c.className+'（'+c.classCode+'）'" :value="c.id"/>
+              </el-select>
+              <el-button @click="loadClassStudents">刷新名单</el-button>
+              <el-tag>共 {{classStudents.length}} 人</el-tag>
+            </div>
+            <el-table :data="classStudents" stripe>
+              <el-table-column prop="id" label="用户ID" width="90"/>
+              <el-table-column prop="username" label="学号/用户名" min-width="150"/>
+              <el-table-column prop="displayName" label="学生姓名" min-width="140"/>
+              <el-table-column label="账号状态" width="110">
+                <template #default="s"><el-tag :type="s.row.enabled?'success':'danger'">{{s.row.enabled?'正常':'停用'}}</el-tag></template>
+              </el-table-column>
+              <el-table-column label="初始密码状态" width="130">
+                <template #default="s"><el-tag :type="s.row.mustChangePassword?'warning':'success'">{{s.row.mustChangePassword?'首次登录待改密':'已完成'}}</el-tag></template>
+              </el-table-column>
+            </el-table>
+            <el-empty v-if="!classStudents.length" description="当前班级暂无学生，或请先选择班级"/>
+          </el-card>
         </section>
 
         <section v-else-if="activeMenu==='courses'">
