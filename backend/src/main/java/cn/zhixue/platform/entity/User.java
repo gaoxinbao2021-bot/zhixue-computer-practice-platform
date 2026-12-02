@@ -11,5 +11,6 @@ public class User {
     private String displayName;
     private String role;
     private Boolean enabled;
+    private Long classId;
     private LocalDateTime createdAt;
 }
