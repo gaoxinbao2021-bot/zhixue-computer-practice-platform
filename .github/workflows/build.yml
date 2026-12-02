@@ -15,7 +15,7 @@ jobs:
           java-version: "21"
           cache: maven
       - name: Build Spring Boot backend
-        run: mvn -B -f backend/pom.xml -DskipTests package
+        run: mvn -B -f backend/pom.xml verify
   frontend:
     runs-on: ubuntu-latest
     steps:
