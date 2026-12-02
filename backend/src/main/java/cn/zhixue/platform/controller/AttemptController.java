@@ -25,10 +25,11 @@ public class AttemptController {
  private final ExamPaperMapper papers;
  private final PaperQuestionMapper paperQuestions;
  private final ExamAnswerMapper answers;
+ private final ExamClassMapper examClasses;
  private final ObjectMapper objectMapper;
 
  public AttemptController(ExamMapper exams,ExamAttemptMapper attempts,ExamPaperMapper papers,
-   PaperQuestionMapper paperQuestions,ExamAnswerMapper answers,ObjectMapper objectMapper){
+   PaperQuestionMapper paperQuestions,ExamAnswerMapper answers,ExamClassMapper examClasses,ObjectMapper objectMapper){
   this.exams=exams;this.attempts=attempts;this.papers=papers;this.paperQuestions=paperQuestions;
   this.answers=answers;this.objectMapper=objectMapper;
  }
@@ -38,6 +39,9 @@ public class AttemptController {
  @Transactional
  public StartAttemptView start(@PathVariable Long examId,@AuthenticationPrincipal UserPrincipal user){
   Exam exam=requireExam(examId);
+  List<ExamClass> scopes=examClasses.selectList(new LambdaQueryWrapper<ExamClass>().eq(ExamClass::getExamId,examId));
+  if(!scopes.isEmpty()&&(user.getClassId()==null||scopes.stream().noneMatch(s->s.getClassId().equals(user.getClassId()))))
+   throw new ResponseStatusException(HttpStatus.FORBIDDEN,"本场考试不属于你的班级");
   LocalDateTime now=LocalDateTime.now();
   if(now.isBefore(exam.getStartTime())||now.isAfter(exam.getEndTime()))
    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"当前不在考试时间内");
