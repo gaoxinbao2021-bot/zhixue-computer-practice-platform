@@ -1,0 +1,26 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: zhixue-platform
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/zhixue?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    username: ${DB_USERNAME:zhixue}
+    password: ${DB_PASSWORD:zhixue_dev_password}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jackson:
+    time-zone: Asia/Shanghai
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+app:
+  jwt:
+    secret: ${JWT_SECRET:local-dev-secret-key-change-this-to-a-long-random-value-2026}
+    expire-minutes: 720
+  bootstrap:
+    admin-username: ${BOOTSTRAP_ADMIN_USERNAME:}
+    admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+    admin-display-name: ${BOOTSTRAP_ADMIN_DISPLAY_NAME:系统管理员}
+logging:
+  level:
+    cn.zhixue: INFO
