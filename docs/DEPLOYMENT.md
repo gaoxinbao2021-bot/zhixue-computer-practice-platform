@@ -16,5 +16,8 @@ Linux x86_64；Docker Engine 和 Docker Compose Plugin；建议从 4 核 CPU、8
 - 执行 `backend/src/main/resources/db/schema.sql`。
 - 设置 DB_URL、DB_USERNAME、DB_PASSWORD、JWT_SECRET、BOOTSTRAP_ADMIN_USERNAME、BOOTSTRAP_ADMIN_PASSWORD 环境变量后运行 ZhixueApplication。
 
+## 考试超时收卷说明
+后端默认每 30 秒扫描一次超过个人考试时长或考试结束时间的答卷：客观题按已保存答案评分，程序/SQL/命令/简答题转入人工阅卷。当前调度实现面向单个后端实例；若部署多个后端副本，需先增加分布式锁或数据库行锁保护，避免重复处理。
+
 ## 生产上线前置
 此仓库当前是第一阶段工程基线，不等于完整生产验收。生产上线前必须完成 HTTPS/Nginx、密码修改/重置、数据权限（班级和课程归属）、审计日志、数据库备份恢复演练、并发压测、完整 Vue 前端、安全测试，以及代码沙箱和 SQL 实验隔离。MySQL init 脚本仅在首次创建空数据卷时运行；已有数据卷升级需使用正式迁移脚本，不可删除生产数据卷。
