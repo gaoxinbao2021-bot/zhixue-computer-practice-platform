@@ -18,7 +18,7 @@ Linux x86_64；Docker Engine 和 Docker Compose Plugin；建议从 4 核 CPU、8
 - 设置 DB_URL、DB_USERNAME、DB_PASSWORD、JWT_SECRET、BOOTSTRAP_ADMIN_USERNAME、BOOTSTRAP_ADMIN_PASSWORD 环境变量后运行 ZhixueApplication。
 
 ## 考试超时收卷说明
-后端默认每 30 秒扫描一次超过个人考试时长或考试结束时间的答卷：客观题按已保存答案评分，程序/SQL/命令/简答题转入人工阅卷。当前调度实现面向单个后端实例；若部署多个后端副本，需先增加分布式锁或数据库行锁保护，避免重复处理。
+后端默认每 30 秒扫描一次超时答卷：客观题自动评分；程序设计题使用最近一次 Judge0 评测结果，正在执行的测试点保持待处理并在后台完成后结算；SQL/命令/简答题转入人工阅卷。程序评测结果默认每 2 秒轮询一次 Judge0。当前两个调度器面向单个后端实例；多副本部署前需增加分布式锁或数据库行锁，防止重复收卷和重复轮询。
 
 ## 生产上线前置
 此仓库当前是第一阶段工程基线，不等于完整生产验收。生产上线前必须完成 HTTPS/Nginx、密码修改/重置、数据权限（班级和课程归属）、审计日志、数据库备份恢复演练、并发压测、完整 Vue 前端、安全测试，以及代码沙箱和 SQL 实验隔离。MySQL init 脚本仅在首次创建空数据卷时运行；已有数据卷升级需使用正式迁移脚本，不可删除生产数据卷。
@@ -72,3 +72,14 @@ Spring Boot 上传限制为单文件 5MB、单请求 6MB。管理员可通过用
 
 ## V1.0.4 会话失效升级
 存量数据库先执行 V1.0.3 迁移，再备份并执行 `backend/src/main/resources/db/migration/V1_0_4__invalidate_tokens_after_password_change.sql`。该迁移为用户增加 token_version；个人改密或管理员重置密码会递增版本号，之前签发的 JWT 将立即失效，用户需重新登录并在必要时修改临时密码。
+
+
+## V1.0.5 程序设计题自动评测升级
+- 新安装直接执行更新后的 `backend/src/main/resources/db/schema.sql`。
+- 已有数据库先完成备份，再执行 `backend/src/main/resources/db/migration/V1_0_5__program_auto_evaluation.sql`。不要删除 MySQL 数据卷升级。
+- 教师应在题库中打开程序设计题“配置测试点”，维护标准输入、期望输出、权重。程序设计题没有至少一个测试点时，不能加入新试卷。
+- 组卷时测试点被复制到试卷快照表，创建后的试卷不会随着题库测试点修改而变化。
+- `JUDGE0_BASE_URL`、`JUDGE0_LANGUAGE_ID_C/CPP/JAVA/PYTHON/CSHARP` 必须按实际部署的 Judge0 实例配置。考试自动评测会对每个学生提交、每个测试点分别创建异步任务；请据学生数量和测试点数量合理扩容执行节点，并配置并发、CPU、墙钟时间、内存和输出上限。
+- `PROGRAM_EVALUATION_POLL_DELAY_MS` 默认 2000ms；本版本调度按单后端实例运行。多副本上线前先实现分布式任务领取/锁。
+- 目前比较标准输出时会统一换行符并忽略首尾空白，但保留中间空格；不支持特判器/自定义 checker、交互式题目、多文件工程或网络访问。Judge0 禁用提交网络，平台业务服务不会直接运行学生代码。
+- CI 构建成功不等于已部署真实 Judge0。学校需用自己的执行节点完成编译运行、超时、内存上限、错误输出、并发和安全测试后再安排正式考试。

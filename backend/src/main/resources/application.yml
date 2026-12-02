@@ -38,6 +38,9 @@ app:
       java: ${JUDGE0_LANGUAGE_ID_JAVA:}
       python: ${JUDGE0_LANGUAGE_ID_PYTHON:}
       csharp: ${JUDGE0_LANGUAGE_ID_CSHARP:}
+  program-evaluation:
+    poll-delay-ms: ${PROGRAM_EVALUATION_POLL_DELAY_MS:2000}
+    initial-delay-ms: ${PROGRAM_EVALUATION_INITIAL_DELAY_MS:5000}
   mysql-lab:
     admin-url: ${MYSQL_LAB_ADMIN_URL:jdbc:mysql://localhost:3307/mysql?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
     admin-username: ${MYSQL_LAB_ADMIN_USERNAME:root}

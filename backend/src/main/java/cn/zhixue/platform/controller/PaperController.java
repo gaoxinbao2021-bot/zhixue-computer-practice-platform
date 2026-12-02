@@ -15,9 +15,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 @RestController @RequestMapping("/api/papers")
 public class PaperController {
- private final ExamPaperMapper papers;private final PaperQuestionMapper items;private final QuestionMapper questions;private final CourseMapper courses;private final CourseAccessService courseAccess;
- public PaperController(ExamPaperMapper papers,PaperQuestionMapper items,QuestionMapper questions,CourseMapper courses,CourseAccessService courseAccess){
-  this.papers=papers;this.items=items;this.questions=questions;this.courses=courses;this.courseAccess=courseAccess;
+ private final ExamPaperMapper papers;private final PaperQuestionMapper items;private final QuestionMapper questions;private final CourseMapper courses;private final CourseAccessService courseAccess;private final ProgramTestCaseMapper programTestCases;private final ExamProgramTestCaseMapper examProgramTestCases;
+ public PaperController(ExamPaperMapper papers,PaperQuestionMapper items,QuestionMapper questions,CourseMapper courses,CourseAccessService courseAccess,ProgramTestCaseMapper programTestCases,ExamProgramTestCaseMapper examProgramTestCases){
+  this.papers=papers;this.items=items;this.questions=questions;this.courses=courses;this.courseAccess=courseAccess;this.programTestCases=programTestCases;this.examProgramTestCases=examProgramTestCases;
  }
  @GetMapping @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
  public List<ExamPaper> list(@AuthenticationPrincipal UserPrincipal user){
@@ -33,6 +33,9 @@ public class PaperController {
    Question q=questions.selectById(pi.questionId());
    if(q==null||!"ACTIVE".equals(q.getStatus()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"题目不存在或已停用: "+pi.questionId());
    if(!q.getCourseId().equals(req.courseId()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"试卷只能选择同一课程题目");
+   if("PROGRAM".equals(q.getType()) && programTestCases.selectCount(new LambdaQueryWrapper<ProgramTestCase>()
+      .eq(ProgramTestCase::getQuestionId,q.getId()))==0)
+    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"程序设计题必须先配置至少一个测试点再组卷: "+q.getTitle());
    total+=pi.score();
   }
   ExamPaper p=new ExamPaper();p.setTitle(req.title());p.setCourseId(req.courseId());p.setDescription(req.description());
@@ -44,6 +47,16 @@ public class PaperController {
    item.setScore(pi.score());item.setSnapshotType(q.getType());item.setSnapshotTitle(q.getTitle());
    item.setSnapshotContent(q.getContent());item.setSnapshotOptionsJson(q.getOptionsJson());
    item.setSnapshotAnswerJson(q.getAnswerJson());item.setSnapshotAnalysis(q.getAnalysis());items.insert(item);
+   if("PROGRAM".equals(q.getType())){
+    List<ProgramTestCase> configured=programTestCases.selectList(new LambdaQueryWrapper<ProgramTestCase>()
+     .eq(ProgramTestCase::getQuestionId,q.getId()).orderByAsc(ProgramTestCase::getSortNo));
+    for(ProgramTestCase source:configured){
+     ExamProgramTestCase snapshot=new ExamProgramTestCase();snapshot.setPaperQuestionId(item.getId());
+     snapshot.setSortNo(source.getSortNo());snapshot.setInputText(source.getInputText());
+     snapshot.setExpectedOutput(source.getExpectedOutput());snapshot.setWeight(source.getWeight());
+     snapshot.setHidden(source.getHidden());examProgramTestCases.insert(snapshot);
+    }
+   }
   }
   return p;
  }

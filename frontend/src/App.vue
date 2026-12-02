@@ -15,6 +15,7 @@ type PaperQuestion = { id:number; questionId:number; sortNo:number; type:string;
 type GradeAnswer = { answerId:number; paperQuestionId:number; title:string; type:string; answerText?:string; maxScore:number; currentScore:number; manualPending:boolean; teacherComment?:string }
 type CodeLanguage = { key:string; languageId:string }
 type CodeResult = { submissionId:number; status:string; language:string; stdout?:string; stderr?:string; compileOutput?:string; message?:string; time?:number; memory?:number }
+type ProgramSubmissionView = { submissionId:number; status:string; language:string; score:number; maxScore:number; passedCases:number; totalCases:number; createdAt:string; updatedAt:string }
 type MysqlLabEnvironment = { id:number; dataset:string; status:string; createdAt:string; lastActiveAt:string }
 type MysqlLabResult = { statementType:string; columns:string[]; rows:Record<string,unknown>[]; affectedRows?:number; elapsedMs:number; truncated:boolean }
 
@@ -39,6 +40,12 @@ const currentExam = ref<Exam | null>(null)
 const attemptId = ref<number | null>(null)
 const examQuestions = ref<PaperQuestion[]>([])
 const answers = reactive<Record<number,string>>({})
+const programLanguageByQuestion = reactive<Record<number,string>>({})
+const programSubmissions = reactive<Record<number,ProgramSubmissionView>>({})
+const programPollTimers = new Map<number,ReturnType<typeof setTimeout>>()
+const programCaseDialogVisible = ref(false)
+const programCaseQuestion = ref<Question | null>(null)
+const programCases = ref<any[]>([])
 const autosaveStatus = ref('尚未开始作答')
 let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
 const lastResult = ref<any>(null)
@@ -172,9 +179,37 @@ async function createQuestion(){
     if(!questionForm.courseId)throw new Error('请先选择课程')
     JSON.parse(questionForm.optionsJson || 'null')
     JSON.parse(questionForm.answerJson || 'null')
-    await api.post('/questions',questionForm)
+    const {data}=await api.post('/questions',questionForm)
     ElMessage.success('题目已加入题库');questionForm.title='';await loadQuestions()
+    if(data.type==='PROGRAM')await openProgramCases(data)
   }catch(e:any){if(e instanceof SyntaxError)ElMessage.error('选项和答案必须填写合法 JSON，例如单选答案填写 "A"（含双引号）');else notifyError(e)}
+}
+async function openProgramCases(question:Question){
+  programCaseQuestion.value=question
+  try{
+    const {data}=await api.get(`/questions/${question.id}/program-test-cases`)
+    programCases.value=(data || []).map((x:any)=>({...x}))
+  }catch(e){notifyError(e);programCases.value=[]}
+  if(!programCases.value.length)programCases.value=[{inputText:'',expectedOutput:'',weight:1,hidden:true}]
+  programCaseDialogVisible.value=true
+}
+function addProgramCase(){
+  programCases.value.push({inputText:'',expectedOutput:'',weight:1,hidden:true})
+}
+function removeProgramCase(index:number){
+  programCases.value.splice(index,1)
+}
+async function saveProgramCases(){
+  if(!programCaseQuestion.value)return
+  try{
+    if(!programCases.value.length)throw new Error('至少配置一个测试点')
+    if(programCases.value.some(x=>x.expectedOutput===undefined || x.expectedOutput===null))throw new Error('请填写每个测试点的期望输出（允许为空字符串）')
+    const items=programCases.value.map(x=>({inputText:x.inputText || '',expectedOutput:x.expectedOutput,weight:Number(x.weight || 1),hidden:Boolean(x.hidden)}))
+    const {data}=await api.put(`/questions/${programCaseQuestion.value.id}/program-test-cases`,{items})
+    programCases.value=data
+    programCaseDialogVisible.value=false
+    ElMessage.success('程序测试点已保存。新组建的试卷将固定保存这些测试点。')
+  }catch(e){notifyError(e)}
 }
 async function loadPapers(){const {data}=await api.get('/papers');papers.value=data}
 function onPaperSelectionChange(rows:Question[]){paperForm.questionIds=rows.map(r=>r.id)}
@@ -203,9 +238,24 @@ async function startExam(exam:Exam){
     const {data}=await api.post(`/exams/${exam.id}/start`)
     currentExam.value=exam;attemptId.value=data.attemptId;examQuestions.value=data.questions
     Object.keys(answers).forEach(k=>delete answers[Number(k)])
+    Object.keys(programSubmissions).forEach(k=>delete programSubmissions[Number(k)])
     for(const [key,value] of Object.entries(data.savedAnswers || {})) answers[Number(key)]=String(value)
     autosaveStatus.value=Object.keys(data.savedAnswers || {}).length?'已恢复上次保存的答案':'答题内容将在输入后自动保存'
     activeMenu.value='take'
+    const programQuestions=(data.questions || []).filter((q:PaperQuestion)=>q.type==='PROGRAM')
+    if(programQuestions.length){
+      await loadCodeLanguages()
+      for(const q of programQuestions){
+        programLanguageByQuestion[q.id]=runLanguages.value[0]?.key || 'c'
+        try{
+          const latest=await api.get(`/attempts/${data.attemptId}/program-submissions/latest`,{params:{paperQuestionId:q.id}})
+          if(latest.data){
+            programSubmissions[q.id]=latest.data
+            if(!['GRADED','FAILED'].includes(latest.data.status))scheduleProgramPoll(q.id,latest.data.submissionId)
+          }
+        }catch(e){notifyError(e)}
+      }
+    }
   }catch(e){notifyError(e)}
 }
 async function loadQuestionsForAttempt(examId:number){
@@ -226,7 +276,7 @@ watch(answers,()=>{
   if(autoSaveTimer)clearTimeout(autoSaveTimer)
   autoSaveTimer=setTimeout(()=>saveExamAnswers(false),1200)
 },{deep:true})
-onBeforeUnmount(()=>{if(autoSaveTimer)clearTimeout(autoSaveTimer);disposeIdeEditor();disposeMysqlLabEditor()})
+onBeforeUnmount(()=>{if(autoSaveTimer)clearTimeout(autoSaveTimer);for(const timer of programPollTimers.values())clearTimeout(timer);programPollTimers.clear();disposeIdeEditor();disposeMysqlLabEditor()})
 async function submitExam(){
   if(!currentExam.value)return
   try{
@@ -234,7 +284,10 @@ async function submitExam(){
     if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=undefined}
     const {data}=await api.post(`/exams/${currentExam.value.id}/submit`,{answers})
     lastResult.value=data;currentExam.value=null;attemptId.value=null
-    ElMessage.success(data.status==='PENDING_REVIEW'?'已交卷，主观题等待教师阅卷':'已交卷，客观题自动评分完成')
+    const waiting=Object.values(programSubmissions).some(x=>!['GRADED','FAILED'].includes(x.status))
+    ElMessage.success(waiting?'已交卷，程序设计题正在后台自动评测':'已交卷，自动评分完成；如有主观题请等待教师阅卷')
+    for(const timer of programPollTimers.values())clearTimeout(timer)
+    programPollTimers.clear()
     activeMenu.value='overview'
   }catch(e:any){if(e!=='cancel')notifyError(e)}
 }
@@ -251,7 +304,7 @@ async function selectAttempt(id:number){
   selectedAttempt.value=id
   try{
     const {data}=await api.get(`/attempts/${id}/answers`)
-    gradingAnswers.value=data.filter((a:GradeAnswer)=>a.manualPending)
+    gradingAnswers.value=data.filter((a:GradeAnswer)=>a.manualPending && a.type!=='PROGRAM')
     Object.keys(gradeScores).forEach(k=>delete gradeScores[Number(k)])
     for(const answer of gradingAnswers.value) gradeScores[answer.answerId]=answer.currentScore || 0
   }catch(e){notifyError(e)}
@@ -447,6 +500,32 @@ function changeIdeLanguage(language:string){
     ideSource.value=codeSamples[language] || ''
     ideEditor.setValue(ideSource.value)
   }else ideSource.value=codeSamples[language] || ''
+}
+async function submitProgramCode(question:PaperQuestion){
+  if(!attemptId.value)return
+  const language=programLanguageByQuestion[question.id] || runLanguages.value[0]?.key
+  const sourceCode=answers[question.id] || ''
+  if(!runLanguages.value.length){ElMessage.warning('学校尚未配置在线执行节点，请联系管理员');return}
+  if(!sourceCode.trim()){ElMessage.warning('请先编写程序代码');return}
+  try{
+    const {data}=await api.post(`/attempts/${attemptId.value}/program-submissions`,{paperQuestionId:question.id,language,sourceCode})
+    programSubmissions[question.id]=data
+    ElMessage.success('代码已提交，后台正在按隐藏测试点自动评测')
+    if(!['GRADED','FAILED'].includes(data.status))scheduleProgramPoll(question.id,data.submissionId)
+  }catch(e){notifyError(e)}
+}
+function scheduleProgramPoll(questionId:number,submissionId:number){
+  const old=programPollTimers.get(questionId)
+  if(old)clearTimeout(old)
+  const timer=setTimeout(()=>{void refreshProgramSubmission(questionId,submissionId)},1500)
+  programPollTimers.set(questionId,timer)
+}
+async function refreshProgramSubmission(questionId:number,submissionId:number){
+  try{
+    const {data}=await api.get(`/program-submissions/${submissionId}`)
+    programSubmissions[questionId]=data
+    if(!['GRADED','FAILED'].includes(data.status))scheduleProgramPoll(questionId,submissionId)
+  }catch(e){notifyError(e);programPollTimers.delete(questionId)}
 }
 async function runCode(){
   if(!runLanguages.value.some(x=>x.key===ideLanguage.value)){
@@ -646,8 +725,21 @@ onMounted(()=>{if(token.value)loadMe()})
           <el-card shadow="never"><template #header><div class="card-header"><b>题目检索</b><el-button @click="loadQuestions">查询</el-button></div></template>
             <el-form inline><el-form-item label="课程"><el-select v-model="questionFilter.courseId" clearable><el-option v-for="c in courses" :key="c.id" :label="c.name" :value="c.id"/></el-select></el-form-item><el-form-item label="题型"><el-select v-model="questionFilter.type" clearable><el-option v-for="t in ['SINGLE_CHOICE','MULTIPLE_CHOICE','TRUE_FALSE','FILL_BLANK','COMMAND','SQL','PROGRAM','SHORT_ANSWER']" :key="t" :label="questionTypeLabel(t)" :value="t"/></el-select></el-form-item><el-form-item label="关键词"><el-input v-model="questionFilter.keyword" placeholder="题目标题关键词"/></el-form-item></el-form>
             <el-form inline><el-form-item label="标签"><el-select v-model="questionFilter.tagIds" multiple collapse-tags><el-option v-for="t in tags" :key="t.id" :label="t.name" :value="t.id"/></el-select></el-form-item><el-form-item label="匹配关系"><el-radio-group v-model="questionFilter.tagMode"><el-radio-button label="any">任一标签</el-radio-button><el-radio-button label="all">全部标签</el-radio-button></el-radio-group></el-form-item></el-form>
-            <el-table :data="questions"><el-table-column prop="id" label="ID" width="70"/><el-table-column prop="title" label="题目标题" min-width="220"/><el-table-column prop="type" label="题型"><template #default="s">{{questionTypeLabel(s.row.type)}}</template></el-table-column><el-table-column prop="difficulty" label="难度" width="90"/><el-table-column prop="defaultScore" label="分值" width="70"/><el-table-column label="标签" min-width="180"><template #default="s"><el-tag v-for="id in s.row.tagIds" :key="id" size="small" class="tag-gap">{{tags.find(t=>t.id===id)?.name || id}}</el-tag></template></el-table-column></el-table>
+            <el-table :data="questions"><el-table-column prop="id" label="ID" width="70"/><el-table-column prop="title" label="题目标题" min-width="220"/><el-table-column prop="type" label="题型"><template #default="s">{{questionTypeLabel(s.row.type)}}</template></el-table-column><el-table-column prop="difficulty" label="难度" width="90"/><el-table-column prop="defaultScore" label="分值" width="70"/><el-table-column label="标签" min-width="180"><template #default="s"><el-tag v-for="id in s.row.tagIds" :key="id" size="small" class="tag-gap">{{tags.find(t=>t.id===id)?.name || id}}</el-tag></template></el-table-column><el-table-column label="程序测试点" width="130"><template #default="s"><el-button v-if="s.row.type==='PROGRAM'" size="small" @click="openProgramCases(s.row)">配置测试点</el-button><span v-else class="muted">—</span></template></el-table-column></el-table>
           </el-card>
+          <el-dialog v-model="programCaseDialogVisible" title="程序设计题 · 自动评测测试点" width="860px">
+            <el-alert type="info" :closable="false" show-icon title="测试点会随试卷一起保存快照。隐藏测试点不会向学生返回输入数据和标准答案；每个测试点按权重分配题目分值。"/>
+            <div v-for="(item,index) in programCases" :key="index" class="grade-item">
+              <div class="card-header"><b>测试点 {{index+1}}</b><el-button type="danger" text @click="removeProgramCase(index)">删除</el-button></div>
+              <el-row :gutter="12">
+                <el-col :span="12"><el-form-item label="标准输入（stdin）"><el-input v-model="item.inputText" type="textarea" :rows="3" placeholder="本测试点的标准输入，可留空"/></el-form-item></el-col>
+                <el-col :span="12"><el-form-item label="期望输出（stdout）"><el-input v-model="item.expectedOutput" type="textarea" :rows="3" placeholder="程序应输出的内容；允许为空"/></el-form-item></el-col>
+              </el-row>
+              <div class="form-line"><span>评分权重</span><el-input-number v-model="item.weight" :min="1" :max="1000"/><el-checkbox v-model="item.hidden">隐藏测试点</el-checkbox></div>
+            </div>
+            <el-button plain @click="addProgramCase">新增测试点</el-button>
+            <template #footer><el-button @click="programCaseDialogVisible=false">取消</el-button><el-button type="primary" @click="saveProgramCases">保存测试点</el-button></template>
+          </el-dialog>
         </section>
 
         <section v-else-if="activeMenu==='papers'">
@@ -821,7 +913,13 @@ onMounted(()=>{if(token.value)loadMe()})
           <el-radio-group v-model="answers[q.id]" class="answer-options"><el-radio v-for="o in parseOptions(q.optionsJson)" :key="o.key || o.value" :value="o.key || o.value">{{o.key || o.value}}. {{o.text || o.label}}</el-radio><el-radio v-if="q.type==='TRUE_FALSE' && !parseOptions(q.optionsJson).length" value="true">正确</el-radio><el-radio v-if="q.type==='TRUE_FALSE' && !parseOptions(q.optionsJson).length" value="false">错误</el-radio></el-radio-group>
         </div>
         <div v-else-if="q.type==='MULTIPLE_CHOICE'"><el-input v-model="answers[q.id]" placeholder='请输入 JSON 数组，例如 ["A","C"]'/></div>
-        <div v-else><el-input v-model="answers[q.id]" type="textarea" :rows="5" placeholder="请输入答案；程序设计和 SQL 题在当前基础版本中提交后由教师人工阅卷。"/></div>
+        <div v-else-if="q.type==='PROGRAM'" class="program-answer">
+          <div class="form-line"><span>编程语言</span><el-select v-model="programLanguageByQuestion[q.id]" style="width:160px" :disabled="!runLanguages.length"><el-option v-for="lang in runLanguages" :key="lang.key" :label="lang.key.toUpperCase()" :value="lang.key"/></el-select><el-button type="primary" :disabled="!runLanguages.length" @click="submitProgramCode(q)">提交代码并自动评测</el-button><el-tag :type="programSubmissions[q.id]?.status==='GRADED'?'success':programSubmissions[q.id]?'warning':'info'">{{programSubmissions[q.id]?.status || '尚未评测'}}</el-tag></div>
+          <el-input v-model="answers[q.id]" type="textarea" :rows="10" placeholder="请在此编写完整程序源码。运行时将使用教师配置的测试点，隐藏测试数据不会显示。"/>
+          <div v-if="programSubmissions[q.id]" class="muted">最近一次评测：{{programSubmissions[q.id].passedCases}} / {{programSubmissions[q.id].totalCases}} 个测试点通过；得分 {{programSubmissions[q.id].score}} / {{programSubmissions[q.id].maxScore}}。{{['GRADED','FAILED'].includes(programSubmissions[q.id].status)?'评测已结束。':'后台评测进行中，请稍候。'}}</div>
+          <el-alert v-if="!runLanguages.length" type="warning" :closable="false" title="在线执行节点未配置，暂时无法进行程序自动评测，请联系教师或管理员。"/>
+        </div>
+        <div v-else><el-input v-model="answers[q.id]" type="textarea" :rows="5" placeholder="请输入答案；SQL、命令和简答题提交后由教师人工阅卷。"/></div>
       </div>
     </div>
     <div class="exam-foot"><span>共 {{examQuestions.length}} 题 · 已填写 {{Object.values(answers).filter(Boolean).length}} 题 · {{autosaveStatus}}</span><div><el-button @click="saveExamAnswers">保存进度</el-button><el-button type="danger" @click="submitExam">提交试卷</el-button></div></div>

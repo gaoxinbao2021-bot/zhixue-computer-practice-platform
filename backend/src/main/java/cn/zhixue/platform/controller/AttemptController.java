@@ -28,11 +28,12 @@ public class AttemptController {
  private final ExamClassMapper examClasses;
  private final ObjectiveAnswerMatcher answerMatcher;
  private final ExamAccessService examAccess;
+ private final ProgramSubmissionMapper programSubmissions;
 
  public AttemptController(ExamMapper exams,ExamAttemptMapper attempts,ExamPaperMapper papers,
-   PaperQuestionMapper paperQuestions,ExamAnswerMapper answers,ExamClassMapper examClasses,ObjectiveAnswerMatcher answerMatcher,ExamAccessService examAccess){
+   PaperQuestionMapper paperQuestions,ExamAnswerMapper answers,ExamClassMapper examClasses,ObjectiveAnswerMatcher answerMatcher,ExamAccessService examAccess,ProgramSubmissionMapper programSubmissions){
   this.exams=exams;this.attempts=attempts;this.papers=papers;this.paperQuestions=paperQuestions;
-  this.answers=answers;this.examClasses=examClasses;this.answerMatcher=answerMatcher;this.examAccess=examAccess;
+  this.answers=answers;this.examClasses=examClasses;this.answerMatcher=answerMatcher;this.examAccess=examAccess;this.programSubmissions=programSubmissions;
  }
 
  @PostMapping("/exams/{examId}/start")
@@ -102,8 +103,22 @@ public class AttemptController {
    boolean auto=answerMatcher.isObjective(q.getSnapshotType());
    boolean correct=auto&&answerMatcher.matches(given,q.getSnapshotAnswerJson(),q.getSnapshotType());
    int score=correct?q.getScore():0;
-   persistAnswer(attempt.getId(),q.getId(),given,auto?score:0,auto?correct:null);
-   if(auto)objective+=score;else manualPending=true;
+   if("PROGRAM".equals(q.getSnapshotType())){
+    ProgramSubmission latest=programSubmissions.selectOne(new LambdaQueryWrapper<ProgramSubmission>()
+     .eq(ProgramSubmission::getAttemptId,attempt.getId()).eq(ProgramSubmission::getPaperQuestionId,q.getId())
+     .orderByDesc(ProgramSubmission::getId).last("LIMIT 1"));
+    boolean evaluating=latest!=null && !Set.of("GRADED","FAILED").contains(latest.getStatus());
+    score=latest==null||evaluating?0:(latest.getScore()==null?0:latest.getScore());
+    persistAnswer(attempt.getId(),q.getId(),given,score,null);
+    ExamAnswer programAnswer=answers.selectOne(new LambdaQueryWrapper<ExamAnswer>()
+     .eq(ExamAnswer::getAttemptId,attempt.getId()).eq(ExamAnswer::getPaperQuestionId,q.getId()));
+    if(programAnswer!=null){programAnswer.setManualPending(evaluating);answers.updateById(programAnswer);}
+    if(evaluating)manualPending=true;
+    objective+=score;
+   }else{
+    persistAnswer(attempt.getId(),q.getId(),given,auto?score:0,auto?correct:null);
+    if(auto)objective+=score;else manualPending=true;
+   }
   }
   attempt.setObjectiveScore(objective);attempt.setFinalScore(objective);attempt.setSubmittedAt(LocalDateTime.now());
   attempt.setStatus(manualPending?"PENDING_REVIEW":"GRADED");attempts.updateById(attempt);
@@ -122,10 +137,12 @@ public class AttemptController {
   int total=0;
   for(ExamAnswer answer:list){
    if(Boolean.TRUE.equals(answer.getManualPending())){
+    PaperQuestion pq=paperQuestions.selectById(answer.getPaperQuestionId());
+    // Program answers remain pending until the asynchronous Judge0 worker writes their score.
+    if(pq!=null && "PROGRAM".equals(pq.getSnapshotType()))continue;
     Integer score=req.scores().get(answer.getId());
     if(score==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"缺少主观题评分，answerId="+answer.getId());
-    PaperQuestion pq=paperQuestions.selectById(answer.getPaperQuestionId());
-    if(score<0||score>pq.getScore())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"评分超出题目分值");
+    if(pq==null || score<0||score>pq.getScore())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"评分超出题目分值");
     answer.setScore(score);answer.setManualPending(false);
     if(req.comments()!=null)answer.setTeacherComment(req.comments().get(answer.getId()));
     answers.updateById(answer);
@@ -215,7 +232,7 @@ public class AttemptController {
   if(score!=null)answer.setScore(score);
   if(correct!=null)answer.setCorrect(correct);
   PaperQuestion q=paperQuestions.selectById(paperQuestionId);
-  if(q!=null)answer.setManualPending(!answerMatcher.isObjective(q.getSnapshotType()));
+  if(q!=null)answer.setManualPending(!answerMatcher.isObjective(q.getSnapshotType()) && !"PROGRAM".equals(q.getSnapshotType()));
   if(answer.getId()==null)answers.insert(answer);else answers.updateById(answer);
  }
 }

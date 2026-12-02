@@ -21,14 +21,17 @@ public class ExamAutoSubmitScheduler {
     private final PaperQuestionMapper paperQuestions;
     private final ExamAnswerMapper answers;
     private final ObjectiveAnswerMatcher matcher;
+    private final ProgramSubmissionMapper programSubmissions;
 
     public ExamAutoSubmitScheduler(ExamMapper exams, ExamAttemptMapper attempts,
-            PaperQuestionMapper paperQuestions, ExamAnswerMapper answers, ObjectiveAnswerMatcher matcher) {
+            PaperQuestionMapper paperQuestions, ExamAnswerMapper answers, ObjectiveAnswerMatcher matcher,
+            ProgramSubmissionMapper programSubmissions) {
         this.exams = exams;
         this.attempts = attempts;
         this.paperQuestions = paperQuestions;
         this.answers = answers;
         this.matcher = matcher;
+        this.programSubmissions = programSubmissions;
     }
 
     @Scheduled(fixedDelayString = "${app.exam.auto-submit-delay-ms:30000}",
@@ -76,6 +79,24 @@ public class ExamAutoSubmitScheduler {
                     answer.setScore(score);
                     answer.setManualPending(false);
                     objectiveScore += score;
+                } else if ("PROGRAM".equals(item.getSnapshotType())) {
+                    ProgramSubmission latest = programSubmissions.selectOne(new LambdaQueryWrapper<ProgramSubmission>()
+                            .eq(ProgramSubmission::getAttemptId, current.getId())
+                            .eq(ProgramSubmission::getPaperQuestionId, item.getId())
+                            .orderByDesc(ProgramSubmission::getId).last("LIMIT 1"));
+                    if (latest == null) {
+                        answer.setScore(0);
+                        answer.setManualPending(false);
+                    } else if ("GRADED".equals(latest.getStatus()) || "FAILED".equals(latest.getStatus())) {
+                        answer.setScore(latest.getScore() == null ? 0 : latest.getScore());
+                        answer.setManualPending(false);
+                        objectiveScore += answer.getScore();
+                    } else {
+                        answer.setScore(0);
+                        answer.setManualPending(true);
+                        manualPending = true;
+                    }
+                    answer.setCorrect(null);
                 } else {
                     answer.setCorrect(null);
                     answer.setScore(0);

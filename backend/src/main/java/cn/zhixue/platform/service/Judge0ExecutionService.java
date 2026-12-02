@@ -40,6 +40,67 @@ public class Judge0ExecutionService {
             .toList();
     }
 
+    public boolean isLanguageConfigured(String language) {
+        if (language == null || language.isBlank()) return false;
+        String id = properties.getLanguageIds().get(language.trim().toLowerCase(Locale.ROOT));
+        return id != null && !id.isBlank();
+    }
+
+    public String submitEvaluationCase(String language, String sourceCode, String stdin) {
+        String normalizedLanguage = language.trim().toLowerCase(Locale.ROOT);
+        String configuredId = properties.getLanguageIds().get(normalizedLanguage);
+        if (configuredId == null || configuredId.isBlank())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "该编程语言尚未配置");
+        if (sourceCode == null || sourceCode.length() > properties.getMaxSourceChars())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "源代码超过允许长度");
+        int languageId;
+        try { languageId = Integer.parseInt(configuredId); }
+        catch (NumberFormatException ex) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "语言 ID 配置无效");
+        }
+        Map<String,Object> body = new LinkedHashMap<>();
+        body.put("language_id", languageId);
+        body.put("source_code", sourceCode);
+        body.put("stdin", stdin == null ? "" : stdin);
+        body.put("cpu_time_limit", properties.getCpuTimeLimit());
+        body.put("wall_time_limit", properties.getWallTimeLimit());
+        body.put("memory_limit", properties.getMemoryLimitKb());
+        body.put("enable_network", false);
+        try {
+            Map<String,Object> response = client().post()
+                    .uri("/submissions?base64_encoded=false&wait=false")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+            String token = response == null ? null : Objects.toString(response.get("token"), null);
+            if (token == null || token.isBlank())
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "执行节点未返回任务令牌");
+            return token;
+        } catch (RestClientResponseException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "代码执行节点返回错误 (" + ex.getStatusCode().value() + ")");
+        } catch (RestClientException ex) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "无法连接代码执行节点");
+        }
+    }
+
+    public Map<String,Object> evaluationResult(String token) {
+        try {
+            Map<String,Object> result = client().get()
+                    .uri("/submissions/{token}?base64_encoded=false", token)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+            if (result == null) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "执行节点返回空结果");
+            return result;
+        } catch (RestClientResponseException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "读取执行结果失败 (" + ex.getStatusCode().value() + ")");
+        } catch (RestClientException ex) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "无法连接代码执行节点");
+        }
+    }
+
     public RunResponse submit(RunRequest request, UserPrincipal user) {
         RestClient client = client();
         if (request.sourceCode().length() > properties.getMaxSourceChars()) {

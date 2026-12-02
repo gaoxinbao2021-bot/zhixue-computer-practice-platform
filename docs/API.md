@@ -33,14 +33,14 @@
 - `GET /api/exams/{id}/analysis`：教师查询基础统计。
 
 ## 自动评分边界
-当前基础版自动评分覆盖单选、多选、判断和精确匹配填空。命令题、SQL、存储过程/函数/触发器、C/C++/Java/Python/C# 程序题及简答题进入待人工阅卷。真实执行必须部署独立安全沙箱与隔离 MySQL Lab；不得在业务容器中直接执行学生代码或 SQL。
+自动评分覆盖单选、多选、判断和精确匹配填空；V1.0 D2 已增加 C、C++、Java、Python、C# 程序设计题的 Judge0 隐藏测试点自动评测与分数回写。SQL、存储过程/函数/触发器、命令题和简答题仍进入教师人工阅卷。学生代码只提交到独立 Judge0 执行节点，不在业务容器内执行。
 ## 在线编程运行（Judge0 适配器）
 - `GET /api/code/languages`：返回已配置的语言键和 Judge0 language ID。
 - `POST /api/code/submissions`：提交代码，参数为 `language`、`sourceCode`、`stdin`，返回本地 submissionId 和执行节点 token。
 - `GET /api/code/submissions/{id}`：查询运行状态、stdout、stderr、编译输出、运行时间和内存。
 - `GET /api/code/history`：当前用户最近 100 条运行记录。
 
-此接口使用异步提交和 token 轮询。必须由学校单独部署和安全加固 Judge0 CE，配置执行节点 URL、认证令牌和各语言 ID；语言 ID 不在应用中硬编码。此接口用于交互式运行，暂不等同于考试隐藏测试点自动评分。
+此接口使用异步提交和 token 轮询。必须由学校单独部署和安全加固 Judge0 CE，配置执行节点 URL、认证令牌和各语言 ID；语言 ID 不在应用中硬编码。D2 的考试自动评测复用该执行节点，使用试卷快照中的测试点逐一提交判题任务。
 
 ## MySQL Lab 独立数据库实训
 - `GET /api/mysql-lab/status`：查询独立实验数据库是否配置。
@@ -67,3 +67,15 @@
 - `GET /api/audit-logs?limit=100` 管理员查询最近操作审计，最多500条。
 
 - `GET /api/users/students?classId={id}`：教师只查询本人创建班级的学生；管理员可以查询全校或指定班级学生。班级管理页提供学生花名册。
+
+
+## V1.0 D2 程序设计题自动评测
+- `GET /api/questions/{questionId}/program-test-cases`：题目创建者或管理员查询程序设计题测试点。
+- `PUT /api/questions/{questionId}/program-test-cases`：替换测试点，body 为 `{"items":[{"inputText":"1 2\\n","expectedOutput":"3\\n","weight":1,"hidden":true}]}`。最多50个测试点；weight 为正整数；hidden 默认为 true。
+- `POST /api/attempts/{attemptId}/program-submissions`：学生在答题过程中提交某个程序题，body 包含 `paperQuestionId`、`language`、`sourceCode`。
+- `GET /api/attempts/{attemptId}/program-submissions/latest?paperQuestionId={id}`：恢复答题时获取该题最近一次提交的评测摘要。
+- `GET /api/program-submissions/{submissionId}`：提交人查询自己的评测摘要；创建该考试的教师和管理员可查询汇总。
+
+程序题必须先配置至少一个测试点才能组卷。组卷时测试点输入、期望输出、权重及隐藏属性会复制到 `exam_program_test_case`，后续修改题库测试点不会改变已创建试卷的判题标准。每个测试点通过独立 Judge0 异步任务执行；比较规则为统一换行符后忽略输出首尾空白、保留中间空格。按权重将整道题分值分配到各测试点，所有测试点得分之和不超过且精确覆盖题目满分。每次提交状态为 QUEUED/RUNNING/GRADED；完成后自动更新答题记录与答卷最终分数。交卷时若测试任务尚未完成，答卷保持待处理状态，后台完成后自动结算；程序设计题不会进入教师手工评分。
+
+学生 API 仅返回运行状态、通过测试点数量及得分，不返回隐藏测试输入、期望输出、标准输出和执行节点令牌。教师配置接口仅允许题目创建者或管理员操作。新安装执行最新 `schema.sql`；已有数据库升级前先备份并执行 `V1_0_5__program_auto_evaluation.sql`。
