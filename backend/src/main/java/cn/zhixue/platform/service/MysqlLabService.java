@@ -69,7 +69,7 @@ public class MysqlLabService {
         try (Connection admin = adminConnection(); Statement st = admin.createStatement()) {
             st.execute("CREATE DATABASE `" + schema + "` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");
             schemaCreated = true;
-            st.execute("CREATE USER '" + dbUser + "'@'%' IDENTIFIED BY '" + password + "'");
+            st.execute("CREATE USER '" + dbUser + "'@'%' IDENTIFIED BY '" + password + "' WITH MAX_USER_CONNECTIONS 3");
             userCreated = true;
             grantSchema(st, schema, dbUser);
         } catch (SQLException ex) {
