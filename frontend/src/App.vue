@@ -10,7 +10,7 @@ type Tag = { id:number; name:string; category?:string; color?:string }
 type Question = { id:number; courseId:number; type:string; title:string; content?:string; optionsJson?:string; difficulty:string; defaultScore:number; tagIds:number[] }
 type Exam = { id:number; paperId:number; title:string; startTime:string; endTime:string; durationMinutes:number; status:string }
 type Attempt = { id:number; examId:number; userId:number; status:string; finalScore:number; objectiveScore:number; submittedAt?:string }
-type PaperQuestion = { id:number; questionId:number; type:string; title:string; content?:string; optionsJson?:string; score:number }
+type PaperQuestion = { id:number; questionId:number; sortNo:number; type:string; title:string; content?:string; optionsJson?:string; score:number }
 type GradeAnswer = { answerId:number; paperQuestionId:number; title:string; type:string; answerText?:string; maxScore:number; currentScore:number; manualPending:boolean; teacherComment?:string }
 
 const token = ref(sessionStorage.getItem('zhixue_token') || '')
@@ -120,6 +120,7 @@ async function createQuestion(){
   }catch(e:any){if(e instanceof SyntaxError)ElMessage.error('选项和答案必须填写合法 JSON，例如单选答案填写 "A"（含双引号）');else notifyError(e)}
 }
 async function loadPapers(){const {data}=await api.get('/papers');papers.value=data}
+function onPaperSelectionChange(rows:Question[]){paperForm.questionIds=rows.map(r=>r.id)}
 async function createPaper(){
   try{
     if(!paperForm.questionIds.length)throw new Error('请至少选择一道题')
@@ -339,7 +340,7 @@ onMounted(()=>{if(token.value)loadMe()})
         <section v-else-if="activeMenu==='papers'">
           <div class="page-heading"><div><h1>手动组卷</h1><p>先检索题目，再勾选题目组成试卷。每题使用题库默认分值。</p></div></div>
           <el-card shadow="never" class="form-card"><template #header><b>试卷基本信息</b></template><el-form inline><el-form-item label="试卷名称"><el-input v-model="paperForm.title"/></el-form-item><el-form-item label="所属课程"><el-select v-model="paperForm.courseId"><el-option v-for="c in courses" :key="c.id" :label="c.name" :value="c.id"/></el-select></el-form-item><el-form-item label="说明"><el-input v-model="paperForm.description"/></el-form-item></el-form></el-card>
-          <el-card shadow="never"><template #header><div class="card-header"><b>从题库选择题目</b><el-button @click="loadQuestions">刷新题库</el-button></div></template><el-table :data="questions" @selection-change="rows=>paperForm.questionIds=rows.map((r:any)=>r.id)"><el-table-column type="selection" width="50"/><el-table-column prop="id" label="ID" width="80"/><el-table-column prop="title" label="题目" min-width="250"/><el-table-column prop="type" label="题型"><template #default="s">{{questionTypeLabel(s.row.type)}}</template></el-table-column><el-table-column prop="defaultScore" label="默认分值"/></el-table><div class="paper-footer"><span>已选择 {{paperForm.questionIds.length}} 道题</span><el-button type="primary" @click="createPaper">生成试卷并保存</el-button></div></el-card>
+          <el-card shadow="never"><template #header><div class="card-header"><b>从题库选择题目</b><el-button @click="loadQuestions">刷新题库</el-button></div></template><el-table :data="questions" @selection-change="onPaperSelectionChange"><el-table-column type="selection" width="50"/><el-table-column prop="id" label="ID" width="80"/><el-table-column prop="title" label="题目" min-width="250"/><el-table-column prop="type" label="题型"><template #default="s">{{questionTypeLabel(s.row.type)}}</template></el-table-column><el-table-column prop="defaultScore" label="默认分值"/></el-table><div class="paper-footer"><span>已选择 {{paperForm.questionIds.length}} 道题</span><el-button type="primary" @click="createPaper">生成试卷并保存</el-button></div></el-card>
           <el-card shadow="never"><template #header><b>已建试卷</b></template><el-table :data="papers"><el-table-column prop="id" label="ID" width="80"/><el-table-column prop="title" label="试卷名称"/><el-table-column prop="totalScore" label="总分"/><el-table-column prop="status" label="状态"/></el-table></el-card>
         </section>
 
