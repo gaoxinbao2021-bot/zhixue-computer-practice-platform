@@ -86,7 +86,12 @@ public class MysqlLabService {
         env.setStatus("ACTIVE");
         env.setCreatedAt(LocalDateTime.now());
         env.setLastActiveAt(LocalDateTime.now());
-        environments.insert(env);
+        try {
+            environments.insert(env);
+        } catch (RuntimeException ex) {
+            cleanupProvisioning(schema, dbUser, true, true);
+            throw ex;
+        }
 
         if ("SCHOOL".equals(dataset)) {
             try (Connection tenant = tenantConnection(env); Statement st = tenant.createStatement()) {
