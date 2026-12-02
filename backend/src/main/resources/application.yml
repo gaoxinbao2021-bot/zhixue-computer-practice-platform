@@ -21,9 +21,6 @@ app:
     admin-username: ${BOOTSTRAP_ADMIN_USERNAME:}
     admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}
     admin-display-name: ${BOOTSTRAP_ADMIN_DISPLAY_NAME:系统管理员}
-logging:
-  level:
-    cn.zhixue: INFO
   judge0:
     base-url: ${JUDGE0_BASE_URL:}
     auth-token: ${JUDGE0_AUTH_TOKEN:}
@@ -37,3 +34,14 @@ logging:
       java: ${JUDGE0_LANGUAGE_ID_JAVA:}
       python: ${JUDGE0_LANGUAGE_ID_PYTHON:}
       csharp: ${JUDGE0_LANGUAGE_ID_CSHARP:}
+  mysql-lab:
+    admin-url: ${MYSQL_LAB_ADMIN_URL:jdbc:mysql://localhost:3307/mysql?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    admin-username: ${MYSQL_LAB_ADMIN_USERNAME:root}
+    admin-password: ${MYSQL_LAB_ADMIN_PASSWORD:}
+    credential-secret: ${MYSQL_LAB_CREDENTIAL_SECRET:}
+    max-query-seconds: ${MYSQL_LAB_MAX_QUERY_SECONDS:5}
+    max-rows: ${MYSQL_LAB_MAX_ROWS:200}
+    max-cell-chars: ${MYSQL_LAB_MAX_CELL_CHARS:4096}
+logging:
+  level:
+    cn.zhixue: INFO
