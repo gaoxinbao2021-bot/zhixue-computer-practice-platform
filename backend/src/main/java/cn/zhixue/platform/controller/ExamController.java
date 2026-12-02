@@ -29,10 +29,14 @@ public class ExamController {
   e.setStatus("PUBLISHED");e.setCreatedBy(user.getId());exams.insert(e);paper.setStatus("PUBLISHED");papers.updateById(paper);return e;
  }
  @GetMapping @PreAuthorize("hasRole('STUDENT')")
- public List<ExamView> available(){
+ public List<ExamView> available(@AuthenticationPrincipal UserPrincipal user){
   LocalDateTime now=LocalDateTime.now();
-  return exams.selectList(new LambdaQueryWrapper<Exam>().eq(Exam::getStatus,"PUBLISHED").le(Exam::getStartTime,now).ge(Exam::getEndTime,now))
-   .stream().map(e->new ExamView(e.getId(),e.getTitle(),e.getStartTime(),e.getEndTime(),e.getDurationMinutes(),e.getStatus())).toList();
+  List<Long> attemptedIds=attempts.selectList(new LambdaQueryWrapper<ExamAttempt>().eq(ExamAttempt::getUserId,user.getId()))
+   .stream().map(ExamAttempt::getExamId).distinct().toList();
+  List<Exam> visible=exams.selectList(new LambdaQueryWrapper<Exam>().eq(Exam::getStatus,"PUBLISHED")
+   .and(w->w.ge(Exam::getEndTime,now).or(attemptedIds.size()>0,x->x.in(Exam::getId,attemptedIds)))
+   .orderByAsc(Exam::getStartTime));
+  return visible.stream().map(e->new ExamView(e.getId(),e.getTitle(),e.getStartTime(),e.getEndTime(),e.getDurationMinutes(),e.getStatus())).toList();
  }
  @GetMapping("/manage") @PreAuthorize("hasAnyRole('ADMIN','TEACHER')") public List<Exam> manage(){return exams.selectList(null);}
  @GetMapping("/{id}/questions") @PreAuthorize("hasRole('STUDENT')")
