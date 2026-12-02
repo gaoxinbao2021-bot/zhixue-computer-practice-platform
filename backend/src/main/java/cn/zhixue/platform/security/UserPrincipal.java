@@ -12,11 +12,12 @@ public class UserPrincipal implements UserDetails {
     private final String username;
     private final String password;
     private final String role;
+    private final String displayName;
     private final Long classId;
     private final boolean enabled;
     public UserPrincipal(User user) {
         id=user.getId(); username=user.getUsername(); password=user.getPasswordHash();
-        role=user.getRole(); classId=user.getClassId(); enabled=Boolean.TRUE.equals(user.getEnabled());
+        role=user.getRole(); displayName=user.getDisplayName(); classId=user.getClassId(); enabled=Boolean.TRUE.equals(user.getEnabled());
     }
     @Override public Collection<? extends GrantedAuthority> getAuthorities() {
         return List.of(new SimpleGrantedAuthority("ROLE_"+role));
