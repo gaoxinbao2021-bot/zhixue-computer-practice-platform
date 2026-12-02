@@ -176,8 +176,8 @@ async function submitExam(){
   if(!currentExam.value)return
   try{
     await ElMessageBox.confirm('确认提交试卷？提交后不能继续修改答案。','交卷确认',{type:'warning'})
-    const {data}=if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=undefined}
-    await api.post(`/exams/${currentExam.value.id}/submit`,{answers})
+    if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=undefined}
+    const {data}=await api.post(`/exams/${currentExam.value.id}/submit`,{answers})
     lastResult.value=data;currentExam.value=null;attemptId.value=null
     ElMessage.success(data.status==='PENDING_REVIEW'?'已交卷，主观题等待教师阅卷':'已交卷，客观题自动评分完成')
     activeMenu.value='overview'
