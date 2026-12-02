@@ -6,6 +6,7 @@ import cn.zhixue.platform.service.MysqlLabService;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/mysql-lab")
@@ -14,6 +15,11 @@ public class MysqlLabController {
 
     public MysqlLabController(MysqlLabService labService) {
         this.labService = labService;
+    }
+
+    @GetMapping("/status")
+    public Map<String,Object> status() {
+        return Map.of("available", labService.available(), "service", "isolated-mysql-lab");
     }
 
     @GetMapping("/current")
