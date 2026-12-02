@@ -4,9 +4,8 @@ import cn.zhixue.platform.dto.ApiDtos.*;
 import cn.zhixue.platform.entity.*;
 import cn.zhixue.platform.mapper.*;
 import cn.zhixue.platform.security.UserPrincipal;
+import cn.zhixue.platform.service.ObjectiveAnswerMatcher;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -26,12 +25,12 @@ public class AttemptController {
  private final PaperQuestionMapper paperQuestions;
  private final ExamAnswerMapper answers;
  private final ExamClassMapper examClasses;
- private final ObjectMapper objectMapper;
+ private final ObjectiveAnswerMatcher answerMatcher;
 
  public AttemptController(ExamMapper exams,ExamAttemptMapper attempts,ExamPaperMapper papers,
-   PaperQuestionMapper paperQuestions,ExamAnswerMapper answers,ExamClassMapper examClasses,ObjectMapper objectMapper){
+   PaperQuestionMapper paperQuestions,ExamAnswerMapper answers,ExamClassMapper examClasses,ObjectiveAnswerMatcher answerMatcher){
   this.exams=exams;this.attempts=attempts;this.papers=papers;this.paperQuestions=paperQuestions;
-  this.answers=answers;this.examClasses=examClasses;this.objectMapper=objectMapper;
+  this.answers=answers;this.examClasses=examClasses;this.answerMatcher=answerMatcher;
  }
 
  @PostMapping("/exams/{examId}/start")
@@ -98,8 +97,8 @@ public class AttemptController {
     ExamAnswer saved=answers.selectOne(new LambdaQueryWrapper<ExamAnswer>().eq(ExamAnswer::getAttemptId,attempt.getId()).eq(ExamAnswer::getPaperQuestionId,q.getId()));
     given=saved==null?null:saved.getAnswerText();
    }
-   boolean auto=isObjective(q.getSnapshotType());
-   boolean correct=auto&&given!=null&&equivalent(given,q.getSnapshotAnswerJson(),q.getSnapshotType());
+   boolean auto=answerMatcher.isObjective(q.getSnapshotType());
+   boolean correct=auto&&answerMatcher.matches(given,q.getSnapshotAnswerJson(),q.getSnapshotType());
    int score=correct?q.getScore():0;
    persistAnswer(attempt.getId(),q.getId(),given,auto?score:0,auto?correct:null);
    if(auto)objective+=score;else manualPending=true;
@@ -210,27 +209,7 @@ public class AttemptController {
   if(score!=null)answer.setScore(score);
   if(correct!=null)answer.setCorrect(correct);
   PaperQuestion q=paperQuestions.selectById(paperQuestionId);
-  if(q!=null&&!isObjective(q.getSnapshotType()))answer.setManualPending(true);
+  if(q!=null)answer.setManualPending(!answerMatcher.isObjective(q.getSnapshotType()));
   if(answer.getId()==null)answers.insert(answer);else answers.updateById(answer);
- }
- private boolean isObjective(String type){return Set.of("SINGLE_CHOICE","MULTIPLE_CHOICE","TRUE_FALSE","FILL_BLANK").contains(type);}
- private boolean equivalent(String submitted,String expected,String type){
-  if(expected==null)return false;
-  if("FILL_BLANK".equals(type)){
-   String expectedValue=expected.trim();
-   try{JsonNode parsed=objectMapper.readTree(expectedValue);if(parsed.isTextual())expectedValue=parsed.asText();}catch(Exception ignored){}
-   return submitted.trim().equalsIgnoreCase(expectedValue);
-  }
-  try{
-   JsonNode a=parseJsonOrText(submitted);JsonNode b=parseJsonOrText(expected);
-   if(a.isArray()&&b.isArray()){
-    List<String> aa=new ArrayList<>(),bb=new ArrayList<>();a.forEach(n->aa.add(n.asText()));b.forEach(n->bb.add(n.asText()));
-    Collections.sort(aa);Collections.sort(bb);return aa.equals(bb);
-   }
-   return a.equals(b);
-  }catch(Exception ex){return submitted.trim().equals(expected.trim());}
- }
- private JsonNode parseJsonOrText(String value) throws Exception {
-  try{return objectMapper.readTree(value);}catch(Exception ex){return objectMapper.getNodeFactory().textNode(value.trim());}
  }
 }
