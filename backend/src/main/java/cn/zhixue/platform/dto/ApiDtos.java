@@ -23,5 +23,5 @@ public final class ApiDtos {
  public record PaperQuestionView(Long id,Long questionId,Integer sortNo,Integer score,String type,String title,String content,String optionsJson){}
  public record ExamView(Long id,String title,LocalDateTime startTime,LocalDateTime endTime,Integer durationMinutes,String status){}
  public record ScoreView(Long attemptId,Long examId,Integer score,String status,LocalDateTime submittedAt){}
- public record StartAttemptView(Long attemptId,String status,Integer durationMinutes,List<PaperQuestionView> questions){}
+ public record StartAttemptView(Long attemptId,String status,Integer durationMinutes,List<PaperQuestionView> questions,Map<Long,String> savedAnswers){}
 }
