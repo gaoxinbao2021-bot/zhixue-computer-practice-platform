@@ -34,3 +34,10 @@
 
 ## 自动评分边界
 当前基础版自动评分覆盖单选、多选、判断和精确匹配填空。命令题、SQL、存储过程/函数/触发器、C/C++/Java/Python/C# 程序题及简答题进入待人工阅卷。真实执行必须部署独立安全沙箱与隔离 MySQL Lab；不得在业务容器中直接执行学生代码或 SQL。
+## 在线编程运行（Judge0 适配器）
+- `GET /api/code/languages`：返回已配置的语言键和 Judge0 language ID。
+- `POST /api/code/submissions`：提交代码，参数为 `language`、`sourceCode`、`stdin`，返回本地 submissionId 和执行节点 token。
+- `GET /api/code/submissions/{id}`：查询运行状态、stdout、stderr、编译输出、运行时间和内存。
+- `GET /api/code/history`：当前用户最近 100 条运行记录。
+
+此接口使用异步提交和 token 轮询。必须由学校单独部署和安全加固 Judge0 CE，配置执行节点 URL、认证令牌和各语言 ID；语言 ID 不在应用中硬编码。此接口用于交互式运行，暂不等同于考试隐藏测试点自动评分。
