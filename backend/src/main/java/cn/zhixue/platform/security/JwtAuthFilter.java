@@ -21,6 +21,14 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             if(u!=null&&Boolean.TRUE.equals(u.getEnabled())) {
                 UserPrincipal p=new UserPrincipal(u);
                 SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(p,null,p.getAuthorities()));
+                String path=req.getRequestURI();
+                boolean passwordRoute=path.equals("/api/auth/me") || path.equals("/api/auth/change-password");
+                if(p.isMustChangePassword() && !passwordRoute) {
+                    res.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                    res.setContentType("application/json;charset=UTF-8");
+                    res.getWriter().write("{\"message\":\"首次登录请先修改初始密码\",\"code\":\"PASSWORD_CHANGE_REQUIRED\"}");
+                    return;
+                }
             }
         } catch(Exception ex){SecurityContextHolder.clearContext();}
         chain.doFilter(req,res);
