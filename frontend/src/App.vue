@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from './api'
+import { DataBoard, Reading, Collection, PriceTag, Files, Calendar, EditPen, Notebook, UserFilled } from '@element-plus/icons-vue'
 
 type User = { userId: number; username: string; displayName: string; role: string }
 type Course = { id:number; code:string; name:string; description?:string }
@@ -24,6 +25,7 @@ const exams = ref<Exam[]>([])
 const attempts = ref<Attempt[]>([])
 const gradingAnswers = ref<GradeAnswer[]>([])
 const selectedAttempt = ref<number | null>(null)
+const gradingExamId = ref<number | null>(null)
 const currentExam = ref<Exam | null>(null)
 const attemptId = ref<number | null>(null)
 const examQuestions = ref<PaperQuestion[]>([])
@@ -81,7 +83,7 @@ function logout() {
   activeMenu.value='overview'
 }
 async function loadOverview() {
-  const tasks=[loadCourses(),loadTags()]
+  const tasks=[loadCourses(),loadTags(),loadQuestions()]
   if(isTeacher.value) tasks.push(loadPapers(),loadManagedExams())
   if(isStudent.value) tasks.push(loadAvailableExams())
   await Promise.allSettled(tasks)
@@ -166,6 +168,7 @@ async function showResult(exam:Exam){
   try{const {data}=await api.get(`/exams/${exam.id}/my-result`);lastResult.value=data;ElMessage.success('成绩：'+data.score+' 分')}
   catch(e){notifyError(e)}
 }
+async function openGrading(examId:number){gradingExamId.value=examId;await loadAttempts(examId);activeMenu.value='grading'}
 async function loadAttempts(examId:number){
   try{const {data}=await api.get(`/exams/${examId}/attempts`);attempts.value=data}
   catch(e){notifyError(e)}
@@ -337,7 +340,7 @@ onMounted(()=>{if(token.value)loadMe()})
               <el-button type="primary" @click="createExam">发布考试</el-button>
             </el-form>
           </el-card>
-          <el-card shadow="never"><template #header><b>考试列表</b></template><el-table :data="exams"><el-table-column prop="id" label="ID" width="70"/><el-table-column prop="title" label="考试名称"/><el-table-column prop="startTime" label="开始时间"/><el-table-column prop="endTime" label="结束时间"/><el-table-column prop="durationMinutes" label="时长"/><el-table-column prop="status" label="状态"/><el-table-column label="操作" width="230"><template #default="s"><el-button size="small" @click="loadAttempts(s.row.id);activeMenu='grading';(window as any).__gradingExamId=s.row.id">答卷/阅卷</el-button><el-button size="small" type="success" @click="publishScores(s.row.id)">公布成绩</el-button><el-button size="small" @click="loadAnalysis(s.row.id)">分析</el-button></template></el-table-column></el-table></el-card>
+          <el-card shadow="never"><template #header><b>考试列表</b></template><el-table :data="exams"><el-table-column prop="id" label="ID" width="70"/><el-table-column prop="title" label="考试名称"/><el-table-column prop="startTime" label="开始时间"/><el-table-column prop="endTime" label="结束时间"/><el-table-column prop="durationMinutes" label="时长"/><el-table-column prop="status" label="状态"/><el-table-column label="操作" width="230"><template #default="s"><el-button size="small" @click="openGrading(s.row.id)">答卷/阅卷</el-button><el-button size="small" type="success" @click="publishScores(s.row.id)">公布成绩</el-button><el-button size="small" @click="loadAnalysis(s.row.id)">分析</el-button></template></el-table-column></el-table></el-card>
           <el-card v-if="analysis" shadow="never" class="analysis-card"><template #header><b>考试统计</b></template><el-row :gutter="16"><el-col :span="6">参考人数：<b>{{analysis.participants}}</b></el-col><el-col :span="6">平均分：<b>{{analysis.average}}</b></el-col><el-col :span="6">最高分：<b>{{analysis.highest}}</b></el-col><el-col :span="6">最低分：<b>{{analysis.lowest}}</b></el-col></el-row></el-card>
         </section>
 
