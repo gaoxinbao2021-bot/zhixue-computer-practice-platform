@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from './api'
 import * as monaco from 'monaco-editor'
-import { DataBoard, Reading, Collection, PriceTag, Files, Calendar, EditPen, Notebook, UserFilled, School, Monitor, Database } from '@element-plus/icons-vue'
+import { DataBoard, Reading, Collection, PriceTag, Files, Calendar, EditPen, Notebook, UserFilled, School, Monitor, Coin } from '@element-plus/icons-vue'
 
 type User = { userId: number; username: string; displayName: string; role: string }
 type Course = { id:number; code:string; name:string; description?:string }
@@ -445,13 +445,13 @@ onMounted(()=>{if(token.value)loadMe()})
           <el-menu-item index="exams"><el-icon><Calendar/></el-icon><span>考试管理</span></el-menu-item>
           <el-menu-item index="grading"><el-icon><EditPen/></el-icon><span>阅卷中心</span></el-menu-item>
           <el-menu-item index="online-ide"><el-icon><Monitor/></el-icon><span>在线编程 IDE</span></el-menu-item>
-          <el-menu-item index="mysql-lab"><el-icon><Database/></el-icon><span>MySQL 数据库实训</span></el-menu-item>
+          <el-menu-item index="mysql-lab"><el-icon><Coin/></el-icon><span>MySQL 数据库实训</span></el-menu-item>
         </template>
         <template v-if="isStudent">
           <div class="side-caption">学生学习</div>
           <el-menu-item index="take"><el-icon><Notebook/></el-icon><span>参加考试</span></el-menu-item>
           <el-menu-item index="online-ide"><el-icon><Monitor/></el-icon><span>在线编程 IDE</span></el-menu-item>
-          <el-menu-item index="mysql-lab"><el-icon><Database/></el-icon><span>MySQL 数据库实训</span></el-menu-item>
+          <el-menu-item index="mysql-lab"><el-icon><Coin/></el-icon><span>MySQL 数据库实训</span></el-menu-item>
         </template>
         <template v-if="isAdmin">
           <div class="side-caption">系统管理</div>
