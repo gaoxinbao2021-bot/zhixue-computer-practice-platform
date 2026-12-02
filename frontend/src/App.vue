@@ -260,7 +260,7 @@ async function loadCodeLanguages(){
   try{
     const {data}=await api.get('/code/languages')
     runLanguages.value=data
-    if(data.length && !data.some((x:CodeLanguage)=>x.key===ideLanguage.value)) ideLanguage.value=data[0].key
+    if(data.length && !data.some((x:CodeLanguage)=>x.key===ideLanguage.value)) changeIdeLanguage(data[0].key)
     if(!data.length) ideStatus.value='执行节点尚未配置语言 ID，请联系管理员'
   }catch(e){ideStatus.value=errorText(e);notifyError(e)}
 }
