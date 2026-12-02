@@ -39,7 +39,7 @@ public class ExamController {
    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"指定的班级不存在: "+classId);
   Exam e=new Exam();e.setPaperId(req.paperId());e.setTitle(req.title());e.setStartTime(req.startTime());e.setEndTime(req.endTime());
   e.setDurationMinutes(req.durationMinutes());e.setMaxAttempts(req.maxAttempts()==null?1:req.maxAttempts());
-  e.setPublishScores(Boolean.TRUE.equals(req.publishScores()));e.setShuffleQuestions(false);
+  e.setPublishScores(false);e.setShuffleQuestions(false);
   e.setStatus("PUBLISHED");e.setCreatedBy(user.getId());exams.insert(e);
   if(req.classIds()!=null)for(Long classId:req.classIds().stream().distinct().toList()){
    ExamClass scope=new ExamClass();scope.setExamId(e.getId());scope.setClassId(classId);examClasses.insert(scope);
