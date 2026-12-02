@@ -30,6 +30,7 @@ const papers = ref<any[]>([])
 const exams = ref<Exam[]>([])
 const attempts = ref<Attempt[]>([])
 const gradingAnswers = ref<GradeAnswer[]>([])
+const gradeScores = reactive<Record<number,number>>({})
 const selectedAttempt = ref<number | null>(null)
 const gradingExamId = ref<number | null>(null)
 const currentExam = ref<Exam | null>(null)
@@ -223,6 +224,8 @@ async function selectAttempt(id:number){
   try{
     const {data}=await api.get(`/attempts/${id}/answers`)
     gradingAnswers.value=data.filter((a:GradeAnswer)=>a.manualPending)
+    Object.keys(gradeScores).forEach(k=>delete gradeScores[Number(k)])
+    for(const answer of gradingAnswers.value) gradeScores[answer.answerId]=answer.currentScore || 0
   }catch(e){notifyError(e)}
 }
 async function submitGrade(){
@@ -231,8 +234,7 @@ async function submitGrade(){
     const scores:Record<number,number>={}
     const comments:Record<number,string>={}
     for(const a of gradingAnswers.value){
-      const input=document.querySelector<HTMLInputElement>(`#grade-${a.answerId}`)
-      scores[a.answerId]=Number(input?.value ?? 0)
+      scores[a.answerId]=Number(gradeScores[a.answerId] ?? 0)
       comments[a.answerId]=a.teacherComment || ''
     }
     await api.post(`/attempts/${selectedAttempt.value}/grade`,{scores,comments})
@@ -621,7 +623,7 @@ onMounted(()=>{if(token.value)loadMe()})
         <section v-else-if="activeMenu==='grading'">
           <div class="page-heading"><div><h1>阅卷中心</h1><p>查看答卷并处理程序设计、SQL 和简答类待人工阅卷题目。</p></div></div>
           <el-card shadow="never"><template #header><b>答卷列表</b></template><el-table :data="attempts"><el-table-column prop="id" label="答卷ID"/><el-table-column prop="userId" label="学生ID"/><el-table-column prop="status" label="状态"/><el-table-column prop="objectiveScore" label="客观题得分"/><el-table-column prop="finalScore" label="当前总分"/><el-table-column label="操作"><template #default="s"><el-button size="small" type="primary" @click="selectAttempt(s.row.id)">阅卷</el-button></template></el-table-column></el-table></el-card>
-          <el-card v-if="selectedAttempt" shadow="never" class="form-card"><template #header><b>答卷 {{selectedAttempt}} · 主观题评分</b></template><div v-for="a in gradingAnswers" :key="a.answerId" class="grade-item"><b>{{a.title}}</b><div class="muted">学生答案：{{a.answerText || '未作答'}}</div><div class="grade-line"><span>满分 {{a.maxScore}} 分</span><el-input-number :id="'grade-'+a.answerId" :min="0" :max="a.maxScore" :model-value="a.currentScore || 0"/></div></div><el-empty v-if="!gradingAnswers.length" description="当前答卷没有待阅主观题"/><el-button type="primary" :disabled="!gradingAnswers.length" @click="submitGrade">提交阅卷评分</el-button></el-card>
+          <el-card v-if="selectedAttempt" shadow="never" class="form-card"><template #header><b>答卷 {{selectedAttempt}} · 主观题评分</b></template><div v-for="a in gradingAnswers" :key="a.answerId" class="grade-item"><b>{{a.title}}</b><div class="muted">学生答案：{{a.answerText || '未作答'}}</div><div class="grade-line"><span>满分 {{a.maxScore}} 分</span><el-input-number v-model="gradeScores[a.answerId]" :min="0" :max="a.maxScore"/></div></div><el-empty v-if="!gradingAnswers.length" description="当前答卷没有待阅主观题"/><el-button type="primary" :disabled="!gradingAnswers.length" @click="submitGrade">提交阅卷评分</el-button></el-card>
         </section>
 
         <section v-else-if="activeMenu==='users'">
