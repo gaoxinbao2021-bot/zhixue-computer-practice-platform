@@ -22,6 +22,11 @@ class JwtServiceTest {
 
         assertNotNull(token);
         assertEquals("student001", service.subject(token));
+        assertEquals(0, service.tokenVersion(token));
+
+        user.setTokenVersion(9);
+        String refreshed = service.generate(new UserPrincipal(user));
+        assertEquals(9, service.tokenVersion(refreshed));
     }
 
     @Test
