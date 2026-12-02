@@ -22,6 +22,6 @@ public class AuthController {
   return new LoginResponse(jwt.generate(p),u.getId(),u.getUsername(),u.getDisplayName(),u.getRole());
  }
  @GetMapping("/me") public LoginResponse me(@AuthenticationPrincipal UserPrincipal p){
-  return new LoginResponse(null,p.getId(),p.getUsername(),p.getUsername(),p.getRole());
+  return new LoginResponse(null,p.getId(),p.getUsername(),p.getDisplayName(),p.getRole());
  }
 }
