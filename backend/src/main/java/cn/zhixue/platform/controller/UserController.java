@@ -14,12 +14,12 @@ import java.util.List;
 @PreAuthorize("hasRole('ADMIN')")
 public class UserController {
  public record CreateUserRequest(@NotBlank String username,@NotBlank @Size(min=12) String password,
-  @NotBlank String displayName,@NotBlank String role){}
- public record UserView(Long id,String username,String displayName,String role,Boolean enabled){}
- private final UserMapper users;private final PasswordEncoder encoder;
- public UserController(UserMapper users,PasswordEncoder encoder){this.users=users;this.encoder=encoder;}
+  @NotBlank String displayName,@NotBlank String role,Long classId){}
+ public record UserView(Long id,String username,String displayName,String role,Long classId,Boolean enabled){}
+ private final UserMapper users;private final PasswordEncoder encoder;private final cn.zhixue.platform.mapper.SchoolClassMapper classes;
+ public UserController(UserMapper users,PasswordEncoder encoder,cn.zhixue.platform.mapper.SchoolClassMapper classes){this.users=users;this.encoder=encoder;this.classes=classes;}
  @GetMapping public List<UserView> list(){
-  return users.selectList(null).stream().map(u->new UserView(u.getId(),u.getUsername(),u.getDisplayName(),u.getRole(),u.getEnabled())).toList();
+  return users.selectList(null).stream().map(u->new UserView(u.getId(),u.getUsername(),u.getDisplayName(),u.getRole(),u.getClassId(),u.getEnabled())).toList();
  }
  @PostMapping public UserView create(@Valid @RequestBody CreateUserRequest req){
   if(!List.of("ADMIN","TEACHER","STUDENT").contains(req.role()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"角色只能是 ADMIN、TEACHER 或 STUDENT");
