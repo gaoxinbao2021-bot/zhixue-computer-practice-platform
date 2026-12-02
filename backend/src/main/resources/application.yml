@@ -24,3 +24,16 @@ app:
 logging:
   level:
     cn.zhixue: INFO
+  judge0:
+    base-url: ${JUDGE0_BASE_URL:}
+    auth-token: ${JUDGE0_AUTH_TOKEN:}
+    cpu-time-limit: ${JUDGE0_CPU_TIME_LIMIT:2.0}
+    wall-time-limit: ${JUDGE0_WALL_TIME_LIMIT:5.0}
+    memory-limit-kb: ${JUDGE0_MEMORY_LIMIT_KB:131072}
+    max-source-chars: ${JUDGE0_MAX_SOURCE_CHARS:80000}
+    language-ids:
+      c: ${JUDGE0_LANGUAGE_ID_C:}
+      cpp: ${JUDGE0_LANGUAGE_ID_CPP:}
+      java: ${JUDGE0_LANGUAGE_ID_JAVA:}
+      python: ${JUDGE0_LANGUAGE_ID_PYTHON:}
+      csharp: ${JUDGE0_LANGUAGE_ID_CSHARP:}
