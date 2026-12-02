@@ -55,7 +55,11 @@ public class AttemptController {
    attempt=new ExamAttempt();attempt.setExamId(examId);attempt.setUserId(user.getId());attempt.setStartedAt(now);
    attempt.setStatus("IN_PROGRESS");attempt.setObjectiveScore(0);attempt.setFinalScore(0);attempts.insert(attempt);
   }
-  return new StartAttemptView(attempt.getId(),attempt.getStatus(),exam.getDurationMinutes(),studentQuestions(exam));
+  Map<Long,String> savedAnswers=new HashMap<>();
+  for(ExamAnswer saved:answers.selectList(new LambdaQueryWrapper<ExamAnswer>().eq(ExamAnswer::getAttemptId,attempt.getId()))){
+   if(saved.getAnswerText()!=null)savedAnswers.put(saved.getPaperQuestionId(),saved.getAnswerText());
+  }
+  return new StartAttemptView(attempt.getId(),attempt.getStatus(),exam.getDurationMinutes(),studentQuestions(exam),savedAnswers);
  }
 
  @PostMapping("/exams/{examId}/save")
