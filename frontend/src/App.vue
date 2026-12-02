@@ -263,14 +263,14 @@ async function createUser(){
     const initialPassword=userForm.password
     userForm.password=''
     await loadUsers()
-    await ElMessageBox.alert(`用户名：${data.username}\\n初始密码：${initialPassword}\\n首次登录必须修改密码。请通过安全渠道交付。`,'账号创建成功',{confirmButtonText:'我已安全保存'})
+    await ElMessageBox.alert(`用户名：${data.username}\n初始密码：${initialPassword}\\n首次登录必须修改密码。请通过安全渠道交付。`,'账号创建成功',{confirmButtonText:'我已安全保存'})
   }catch(e){notifyError(e)}
 }
 async function resetUserPassword(row:any){
   try{
     await ElMessageBox.confirm(`确定重置 ${row.username} 的密码吗？旧密码将立即失效。`,'重置密码',{type:'warning'})
     const {data}=await api.post(`/users/${row.id}/reset-password`)
-    await ElMessageBox.alert(`用户名：${data.username}\\n临时密码：${data.temporaryPassword}\\n该密码仅显示一次，用户首次登录必须修改。`,'临时密码已生成',{confirmButtonText:'已安全保存'})
+    await ElMessageBox.alert(`用户名：${data.username}\n临时密码：${data.temporaryPassword}\\n该密码仅显示一次，用户首次登录必须修改。`,'临时密码已生成',{confirmButtonText:'已安全保存'})
     await loadUsers()
   }catch(e:any){if(e!=='cancel')notifyError(e)}
 }
@@ -286,10 +286,10 @@ async function importStudents(upload:any){
   if(!file)return
   try{
     const form=new FormData();form.append('file',file)
-    const {data}=await api.post('/users/import/students',form,{headers:{'Content-Type':'multipart/form-data'}})
+    const {data}=await api.post('/users/import/students',form)
     const credentials=(data.imported || []).map((x:any)=>`${x.username} / ${x.initialPassword}（${x.className}）`)
-    const errors=(data.errors || []).join('\\n')
-    const message=[`成功导入：${data.importedCount} 人`,credentials.length?'初始账号密码（仅显示本次，请立即安全保存）：':'',...credentials,errors?'导入失败行：':'',errors].filter(Boolean).join('\\n')
+    const errors=(data.errors || []).join('\n')
+    const message=[`成功导入：${data.importedCount} 人`,credentials.length?'初始账号密码（仅显示本次，请立即安全保存）：':'',...credentials,errors?'导入失败行：':'',errors].filter(Boolean).join('\n')
     await ElMessageBox.alert(message,'Excel 导入结果',{confirmButtonText:'已安全保存凭据',type:data.importedCount?'success':'warning'})
     await loadUsers()
   }catch(e){notifyError(e)}
