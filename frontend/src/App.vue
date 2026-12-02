@@ -509,15 +509,7 @@ onMounted(()=>{if(token.value)loadMe()})
           <el-menu-item index="online-ide"><el-icon><Monitor/></el-icon><span>在线编程 IDE</span></el-menu-item>
           <el-menu-item index="mysql-lab"><el-icon><Coin/></el-icon><span>MySQL 数据库实训</span></el-menu-item>
           
-  <el-dialog v-model="passwordDialogVisible" title="修改登录密码" width="460px" :close-on-click-modal="!forcePasswordChange" :show-close="!forcePasswordChange" :before-close="(done:any)=>{if(!forcePasswordChange)done()}">
-    <el-alert v-if="forcePasswordChange" title="首次登录安全要求" description="此账号使用初始或临时密码，请先设置新密码后再使用平台。" type="warning" :closable="false" show-icon/>
-    <el-form label-position="top" class="form-card">
-      <el-form-item label="当前密码"><el-input v-model="passwordForm.oldPassword" type="password" show-password autocomplete="current-password"/></el-form-item>
-      <el-form-item label="新密码"><el-input v-model="passwordForm.newPassword" type="password" show-password autocomplete="new-password" placeholder="至少12位"/></el-form-item>
-      <el-form-item label="确认新密码"><el-input v-model="passwordForm.confirmPassword" type="password" show-password autocomplete="new-password"/></el-form-item>
-    </el-form>
-    <template #footer><el-button v-if="!forcePasswordChange" @click="passwordDialogVisible=false">取消</el-button><el-button type="primary" @click="submitPasswordChange">确认修改</el-button></template>
-  </el-dialog>
+
 </template>
         <template v-if="isStudent">
           <div class="side-caption">学生学习</div>
@@ -775,4 +767,13 @@ onMounted(()=>{if(token.value)loadMe()})
     </div>
     <div class="exam-foot"><span>共 {{examQuestions.length}} 题 · 已填写 {{Object.values(answers).filter(Boolean).length}} 题 · {{autosaveStatus}}</span><div><el-button @click="saveExamAnswers">保存进度</el-button><el-button type="danger" @click="submitExam">提交试卷</el-button></div></div>
   </div>
+  <el-dialog v-model="passwordDialogVisible" title="修改登录密码" width="460px" :close-on-click-modal="!forcePasswordChange" :show-close="!forcePasswordChange" :close-on-press-escape="!forcePasswordChange">
+    <el-alert v-if="forcePasswordChange" title="首次登录安全要求" description="此账号使用初始或临时密码，请先设置新密码后再使用平台。" type="warning" :closable="false" show-icon/>
+    <el-form label-position="top" class="form-card">
+      <el-form-item label="当前密码"><el-input v-model="passwordForm.oldPassword" type="password" show-password autocomplete="current-password"/></el-form-item>
+      <el-form-item label="新密码"><el-input v-model="passwordForm.newPassword" type="password" show-password autocomplete="new-password" placeholder="至少12位"/></el-form-item>
+      <el-form-item label="确认新密码"><el-input v-model="passwordForm.confirmPassword" type="password" show-password autocomplete="new-password"/></el-form-item>
+    </el-form>
+    <template #footer><el-button v-if="!forcePasswordChange" @click="passwordDialogVisible=false">取消</el-button><el-button type="primary" @click="submitPasswordChange">确认修改</el-button></template>
+  </el-dialog>
 </template>
