@@ -139,6 +139,8 @@ public class AttemptController {
  @Transactional
  public Exam publishScores(@PathVariable Long examId){
   Exam exam=requireExam(examId);
+  if(LocalDateTime.now().isBefore(exam.getEndTime()))
+   throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"考试尚未结束，暂不能公布正式成绩");
   long pending=attempts.selectCount(new LambdaQueryWrapper<ExamAttempt>().eq(ExamAttempt::getExamId,examId).eq(ExamAttempt::getStatus,"PENDING_REVIEW"));
   long active=attempts.selectCount(new LambdaQueryWrapper<ExamAttempt>().eq(ExamAttempt::getExamId,examId).eq(ExamAttempt::getStatus,"IN_PROGRESS"));
   if(pending>0||active>0)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"仍有未完成或待人工阅卷答卷");
@@ -161,11 +163,20 @@ public class AttemptController {
  public Map<String,Object> analysis(@PathVariable Long examId){
   requireExam(examId);
   List<ExamAttempt> list=attempts.selectList(new LambdaQueryWrapper<ExamAttempt>().eq(ExamAttempt::getExamId,examId).eq(ExamAttempt::getStatus,"GRADED"));
-  if(list.isEmpty())return Map.of("participants",0,"average",0,"highest",0,"lowest",0);
+  if(list.isEmpty())return Map.of("participants",0,"average",0,"highest",0,"lowest",0,"passCount",0,"passRate",0,"scoreBands",Map.of());
   int sum=list.stream().mapToInt(a->a.getFinalScore()==null?0:a.getFinalScore()).sum();
+  int highest=list.stream().mapToInt(ExamAttempt::getFinalScore).max().orElse(0);
+  int lowest=list.stream().mapToInt(ExamAttempt::getFinalScore).min().orElse(0);
+  long passCount=list.stream().filter(a->a.getFinalScore()!=null&&a.getFinalScore()>=60).count();
+  Map<String,Long> bands=new LinkedHashMap<>();
+  bands.put("90-100",list.stream().filter(a->a.getFinalScore()>=90).count());
+  bands.put("80-89",list.stream().filter(a->a.getFinalScore()>=80&&a.getFinalScore()<90).count());
+  bands.put("70-79",list.stream().filter(a->a.getFinalScore()>=70&&a.getFinalScore()<80).count());
+  bands.put("60-69",list.stream().filter(a->a.getFinalScore()>=60&&a.getFinalScore()<70).count());
+  bands.put("60以下",list.stream().filter(a->a.getFinalScore()<60).count());
   return Map.of("participants",list.size(),"average",Math.round(sum*100.0/list.size())/100.0,
-   "highest",list.stream().mapToInt(ExamAttempt::getFinalScore).max().orElse(0),
-   "lowest",list.stream().mapToInt(ExamAttempt::getFinalScore).min().orElse(0));
+   "highest",highest,"lowest",lowest,"passCount",passCount,
+   "passRate",Math.round(passCount*10000.0/list.size())/100.0,"scoreBands",bands);
  }
 
  private Exam requireExam(Long id){
