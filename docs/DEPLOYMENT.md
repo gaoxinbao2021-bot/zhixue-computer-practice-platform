@@ -24,3 +24,11 @@ Linux x86_64；Docker Engine 和 Docker Compose Plugin；建议从 4 核 CPU、8
 ## 可选在线编程执行服务
 在线 IDE 的代码运行适配器通过 Judge0 CE HTTP API 异步提交任务。请在独立 Linux 执行节点部署 Judge0，并按学校安全策略关闭不必要的网络访问、限制 CPU/内存/运行时间/输出大小和并发；不要将执行节点与业务数据库或业务容器共享高权限文件系统。
 在平台 `.env` 中设置 `JUDGE0_BASE_URL` 和 `JUDGE0_LANGUAGE_ID_C/CPP/JAVA/PYTHON/CSHARP`。语言 ID 应以所部署 Judge0 实例的 `GET /languages` 实际返回为准。可选设置 `JUDGE0_AUTH_TOKEN` 和资源限制参数。未配置时，在线运行接口返回服务未配置，不会在业务服务器本地执行代码。
+
+## MySQL Lab 独立实验数据库
+Docker Compose 会启动独立的 `mysql-lab` MySQL 8.4 容器。该容器不映射宿主机端口，只允许后端容器通过 Docker 内部网络连接。请在 .env 设置：
+- `MYSQL_LAB_ROOT_PASSWORD`：仅供后端创建/删除实验 schema 和专用数据库账号使用的实验库 root 密码。
+- `MYSQL_LAB_CREDENTIAL_SECRET`：独立于 JWT 的随机密钥，至少 32 字节，用来派生每个实验账号的密码。
+- `MYSQL_LAB_MAX_QUERY_SECONDS`、`MYSQL_LAB_MAX_ROWS`、`MYSQL_LAB_MAX_CELL_CHARS`：SQL 查询超时和结果限制。
+
+学生 SQL 通过后端转发至自己的实验账号；每个账号只获授予自己的 schema 权限，不授予服务器级 FILE、CREATE USER、CREATE DATABASE 或全局权限。实验实例与业务 MySQL 完全分离。当前版本是每用户单一活动实验环境；多个后端副本部署时，需对调度/清理操作增加分布式锁。
