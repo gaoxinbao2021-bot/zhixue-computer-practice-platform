@@ -21,6 +21,9 @@ services:
   mysql-lab:
     image: mysql:8.4
     restart: unless-stopped
+    cpus: 2.0
+    mem_limit: 2g
+    pids_limit: 256
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_LAB_ROOT_PASSWORD:?Set MYSQL_LAB_ROOT_PASSWORD in .env}
       MYSQL_ROOT_HOST: '%'
