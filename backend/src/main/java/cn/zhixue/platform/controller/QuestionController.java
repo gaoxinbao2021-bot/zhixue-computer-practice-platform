@@ -58,17 +58,24 @@ public class QuestionController {
  @PutMapping("/{id}")
  @Transactional
  @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
- public QuestionView update(@PathVariable Long id,@Valid @RequestBody QuestionRequest req){
+ public QuestionView update(@PathVariable Long id,@Valid @RequestBody QuestionRequest req,@AuthenticationPrincipal UserPrincipal user){
   Question old=questions.selectById(id);if(old==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"题目不存在");
+  ensureOwner(old,user);
   Question q=from(req);q.setId(id);q.setCreatedBy(old.getCreatedBy());q.setStatus(old.getStatus());questions.updateById(q);
   replaceTags(id,req.tagIds());return view(q);
  }
 
  @DeleteMapping("/{id}")
  @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
- public void disable(@PathVariable Long id){
+ public void disable(@PathVariable Long id,@AuthenticationPrincipal UserPrincipal user){
   Question q=questions.selectById(id);if(q==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+  ensureOwner(q,user);
   q.setStatus("DISABLED");questions.updateById(q);
+ }
+
+ private void ensureOwner(Question question,UserPrincipal user){
+  if(user==null||(!"ADMIN".equals(user.getRole())&&!Objects.equals(question.getCreatedBy(),user.getId())))
+   throw new ResponseStatusException(HttpStatus.FORBIDDEN,"只能修改或停用自己创建的题目");
  }
 
  private Question from(QuestionRequest r){
