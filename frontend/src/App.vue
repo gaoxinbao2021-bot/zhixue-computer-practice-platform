@@ -42,6 +42,10 @@ let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
 const lastResult = ref<any>(null)
 const analysis = ref<any>(null)
 const users = ref<any[]>([])
+const auditLogs = ref<any[]>([])
+const passwordDialogVisible = ref(false)
+const forcePasswordChange = ref(false)
+const passwordForm = reactive({ oldPassword:'', newPassword:'', confirmPassword:'' })
 const ideContainer = ref<HTMLDivElement | null>(null)
 const runLanguages = ref<CodeLanguage[]>([])
 const ideLanguage = ref('c')
@@ -74,12 +78,13 @@ const paperForm = reactive({ title:'MySQL阶段测试', courseId:0, description:
 const examForm = reactive({ paperId:0, title:'MySQL阶段测试', startTime:'', endTime:'', durationMinutes:60, maxAttempts:1, publishScores:false, shuffleQuestions:false, classIds:[] as number[] })
 const userForm = reactive({ username:'teacher01', password:'', displayName:'任课教师', role:'TEACHER', classId:undefined as number|undefined })
 
+
 const isTeacher = computed(() => ['ADMIN','TEACHER'].includes(user.value?.role || ''))
 const isAdmin = computed(() => user.value?.role === 'ADMIN')
 const isStudent = computed(() => user.value?.role === 'STUDENT')
 const currentMenuLabel = computed(() => ({
   overview:'工作台', courses:'课程管理', questions:'综合题库', tags:'标签管理',
-  papers:'手动组卷', exams:'考试管理', take:'参加考试', grading:'阅卷中心', users:'用户管理', 'online-ide':'在线编程 IDE', 'mysql-lab':'MySQL 数据库实训'
+  papers:'手动组卷', exams:'考试管理', take:'参加考试', grading:'阅卷中心', users:'用户管理', audit:'操作审计', 'online-ide':'在线编程 IDE', 'mysql-lab':'MySQL 数据库实训'
 }[activeMenu.value] || '工作台'))
 
 function errorText(error:any) {
@@ -106,6 +111,8 @@ async function loadMe() {
   try {
     const {data}=await api.get('/auth/me')
     user.value={userId:data.userId,username:data.username,displayName:data.displayName || data.username,role:data.role}
+    if(data.mustChangePassword){ forcePasswordChange.value=true; passwordDialogVisible.value=true; return }
+    forcePasswordChange.value=false
     activeMenu.value='overview'; await loadOverview()
   } catch(e) { logout(); notifyError(e) }
 }
@@ -251,8 +258,62 @@ async function loadAnalysis(examId:number){
 }
 async function loadUsers(){try{const {data}=await api.get('/users');users.value=data}catch(e){notifyError(e)}}
 async function createUser(){
-  try{await api.post('/users',userForm);ElMessage.success('用户已创建');userForm.password='';await loadUsers()}
+  try{
+    const {data}=await api.post('/users',userForm)
+    const initialPassword=userForm.password
+    userForm.password=''
+    await loadUsers()
+    await ElMessageBox.alert(`用户名：${data.username}\\n初始密码：${initialPassword}\\n首次登录必须修改密码。请通过安全渠道交付。`,'账号创建成功',{confirmButtonText:'我已安全保存'})
+  }catch(e){notifyError(e)}
+}
+async function resetUserPassword(row:any){
+  try{
+    await ElMessageBox.confirm(`确定重置 ${row.username} 的密码吗？旧密码将立即失效。`,'重置密码',{type:'warning'})
+    const {data}=await api.post(`/users/${row.id}/reset-password`)
+    await ElMessageBox.alert(`用户名：${data.username}\\n临时密码：${data.temporaryPassword}\\n该密码仅显示一次，用户首次登录必须修改。`,'临时密码已生成',{confirmButtonText:'已安全保存'})
+    await loadUsers()
+  }catch(e:any){if(e!=='cancel')notifyError(e)}
+}
+async function downloadStudentTemplate(){
+  try{
+    const {data}=await api.get('/users/import-template',{responseType:'blob'})
+    const url=URL.createObjectURL(data);const a=document.createElement('a')
+    a.href=url;a.download='student-import-template.xlsx';a.click();URL.revokeObjectURL(url)
+  }catch(e){notifyError(e)}
+}
+async function importStudents(upload:any){
+  const file=upload?.raw || upload
+  if(!file)return
+  try{
+    const form=new FormData();form.append('file',file)
+    const {data}=await api.post('/users/import/students',form,{headers:{'Content-Type':'multipart/form-data'}})
+    const credentials=(data.imported || []).map((x:any)=>`${x.username} / ${x.initialPassword}（${x.className}）`)
+    const errors=(data.errors || []).join('\\n')
+    const message=[`成功导入：${data.importedCount} 人`,credentials.length?'初始账号密码（仅显示本次，请立即安全保存）：':'',...credentials,errors?'导入失败行：':'',errors].filter(Boolean).join('\\n')
+    await ElMessageBox.alert(message,'Excel 导入结果',{confirmButtonText:'已安全保存凭据',type:data.importedCount?'success':'warning'})
+    await loadUsers()
+  }catch(e){notifyError(e)}
+}
+async function loadAudit(){
+  try{const {data}=await api.get('/audit-logs',{params:{limit:200}});auditLogs.value=data}
   catch(e){notifyError(e)}
+}
+function openPasswordChange(force=false){
+  forcePasswordChange.value=force
+  passwordForm.oldPassword='';passwordForm.newPassword='';passwordForm.confirmPassword=''
+  passwordDialogVisible.value=true
+}
+async function submitPasswordChange(){
+  if(passwordForm.newPassword.length<12){ElMessage.warning('新密码至少12位');return}
+  if(passwordForm.newPassword!==passwordForm.confirmPassword){ElMessage.warning('两次输入的新密码不一致');return}
+  try{
+    const {data}=await api.post('/auth/change-password',{oldPassword:passwordForm.oldPassword,newPassword:passwordForm.newPassword})
+    token.value=data.token;sessionStorage.setItem('zhixue_token',data.token)
+    passwordDialogVisible.value=false;forcePasswordChange.value=false
+    passwordForm.oldPassword='';passwordForm.newPassword='';passwordForm.confirmPassword=''
+    ElMessage.success('密码修改成功')
+    await loadMe()
+  }catch(e){notifyError(e)}
 }
 async function loadCodeLanguages(){
   try{
@@ -403,6 +464,7 @@ function onMenu(key:string){
   if(key==='exams'){loadPapers();loadManagedExams()}
   if(key==='take')loadAvailableExams()
   if(key==='users'){loadUsers();loadClasses()}
+  if(key==='audit')loadAudit()
   if(key==='online-ide'){disposeMysqlLabEditor();void openIde()}
   else disposeIdeEditor()
   if(key==='mysql-lab'){void openMysqlLab()}
@@ -446,7 +508,17 @@ onMounted(()=>{if(token.value)loadMe()})
           <el-menu-item index="grading"><el-icon><EditPen/></el-icon><span>阅卷中心</span></el-menu-item>
           <el-menu-item index="online-ide"><el-icon><Monitor/></el-icon><span>在线编程 IDE</span></el-menu-item>
           <el-menu-item index="mysql-lab"><el-icon><Coin/></el-icon><span>MySQL 数据库实训</span></el-menu-item>
-        </template>
+          
+  <el-dialog v-model="passwordDialogVisible" title="修改登录密码" width="460px" :close-on-click-modal="!forcePasswordChange" :show-close="!forcePasswordChange" :before-close="(done:any)=>{if(!forcePasswordChange)done()}">
+    <el-alert v-if="forcePasswordChange" title="首次登录安全要求" description="此账号使用初始或临时密码，请先设置新密码后再使用平台。" type="warning" :closable="false" show-icon/>
+    <el-form label-position="top" class="form-card">
+      <el-form-item label="当前密码"><el-input v-model="passwordForm.oldPassword" type="password" show-password autocomplete="current-password"/></el-form-item>
+      <el-form-item label="新密码"><el-input v-model="passwordForm.newPassword" type="password" show-password autocomplete="new-password" placeholder="至少12位"/></el-form-item>
+      <el-form-item label="确认新密码"><el-input v-model="passwordForm.confirmPassword" type="password" show-password autocomplete="new-password"/></el-form-item>
+    </el-form>
+    <template #footer><el-button v-if="!forcePasswordChange" @click="passwordDialogVisible=false">取消</el-button><el-button type="primary" @click="submitPasswordChange">确认修改</el-button></template>
+  </el-dialog>
+</template>
         <template v-if="isStudent">
           <div class="side-caption">学生学习</div>
           <el-menu-item index="take"><el-icon><Notebook/></el-icon><span>参加考试</span></el-menu-item>
@@ -456,6 +528,7 @@ onMounted(()=>{if(token.value)loadMe()})
         <template v-if="isAdmin">
           <div class="side-caption">系统管理</div>
           <el-menu-item index="users"><el-icon><UserFilled/></el-icon><span>用户管理</span></el-menu-item>
+          <el-menu-item index="audit"><el-icon><Files/></el-icon><span>操作审计</span></el-menu-item>
         </template>
       </el-menu>
       <div class="sidebar-bottom"><div class="server-dot"></div><span>平台服务已连接</span><small>Spring Boot 3.5.16</small></div>
@@ -464,7 +537,7 @@ onMounted(()=>{if(token.value)loadMe()})
     <el-container>
       <el-header class="topbar">
         <div><span class="breadcrumb-muted">智学平台</span><span class="breadcrumb-sep">/</span><b>{{ currentMenuLabel }}</b></div>
-        <div class="user-area"><el-avatar :size="32">{{ user.displayName.slice(0,1) }}</el-avatar><div><b>{{ user.displayName }}</b><small>{{ user.role }}</small></div><el-button text @click="logout">退出登录</el-button></div>
+        <div class="user-area"><el-avatar :size="32">{{ user.displayName.slice(0,1) }}</el-avatar><div><b>{{ user.displayName }}</b><small>{{ user.role }}</small></div><el-button text @click="openPasswordChange(false)">修改密码</el-button><el-button text @click="logout">退出登录</el-button></div>
       </el-header>
       <el-main class="main-content">
         <section v-if="activeMenu==='overview'">
@@ -627,9 +700,53 @@ onMounted(()=>{if(token.value)loadMe()})
         </section>
 
         <section v-else-if="activeMenu==='users'">
-          <div class="page-heading"><div><h1>用户管理</h1><p>管理员创建教师和学生账号。初始密码应通过安全渠道交付并要求后续更改。</p></div></div>
-          <el-card shadow="never" class="form-card"><template #header><b>创建用户</b></template><el-form inline><el-form-item label="用户名"><el-input v-model="userForm.username"/></el-form-item><el-form-item label="初始密码"><el-input v-model="userForm.password" type="password" show-password/></el-form-item><el-form-item label="显示名称"><el-input v-model="userForm.displayName"/></el-form-item><el-form-item label="角色"><el-select v-model="userForm.role"><el-option label="教师" value="TEACHER"/><el-option label="学生" value="STUDENT"/><el-option label="管理员" value="ADMIN"/></el-select></el-form-item><el-form-item v-if="userForm.role==='STUDENT'" label="所属班级"><el-select v-model="userForm.classId" clearable placeholder="选择学生班级"><el-option v-for="c in classes" :key="c.id" :label="c.className" :value="c.id"/></el-select></el-form-item><el-button type="primary" @click="createUser">创建账号</el-button></el-form><small class="muted">密码至少 12 位。当前基础版尚未包含强制修改初始密码功能。</small></el-card>
-          <el-card shadow="never"><el-table :data="users"><el-table-column prop="id" label="ID"/><el-table-column prop="username" label="用户名"/><el-table-column prop="displayName" label="姓名"/><el-table-column prop="role" label="角色"/><el-table-column prop="enabled" label="启用"/></el-table></el-card>
+          <div class="page-heading"><div><h1>用户管理</h1><p>管理教师与学生账号。新建和重置的临时密码仅显示一次，首次登录必须修改。</p></div></div>
+          <el-card shadow="never" class="form-card">
+            <template #header><b>创建用户</b></template>
+            <el-form inline>
+              <el-form-item label="用户名"><el-input v-model="userForm.username"/></el-form-item>
+              <el-form-item label="初始密码"><el-input v-model="userForm.password" type="password" show-password placeholder="至少12位"/></el-form-item>
+              <el-form-item label="显示名称"><el-input v-model="userForm.displayName"/></el-form-item>
+              <el-form-item label="角色"><el-select v-model="userForm.role"><el-option label="教师" value="TEACHER"/><el-option label="学生" value="STUDENT"/><el-option label="管理员" value="ADMIN"/></el-select></el-form-item>
+              <el-form-item v-if="userForm.role==='STUDENT'" label="所属班级"><el-select v-model="userForm.classId" clearable placeholder="选择学生班级"><el-option v-for="c in classes" :key="c.id" :label="c.className" :value="c.id"/></el-select></el-form-item>
+              <el-button type="primary" @click="createUser">创建账号</el-button>
+            </el-form>
+          </el-card>
+          <el-card shadow="never" class="form-card">
+            <template #header><b>Excel 批量导入学生</b></template>
+            <el-space wrap>
+              <el-button @click="downloadStudentTemplate">下载 Excel 模板</el-button>
+              <el-upload accept=".xlsx" :auto-upload="false" :show-file-list="false" :on-change="importStudents">
+                <el-button type="success">选择 Excel 并导入</el-button>
+              </el-upload>
+            </el-space>
+            <p class="muted">模板列：username、displayName、classCode、password（可留空自动生成）。文件最大5MB。导入成功后会一次性显示初始密码，请立即安全保存并单独交付学生。</p>
+          </el-card>
+          <el-card shadow="never">
+            <el-table :data="users">
+              <el-table-column prop="id" label="ID" width="70"/>
+              <el-table-column prop="username" label="用户名"/>
+              <el-table-column prop="displayName" label="姓名"/>
+              <el-table-column prop="role" label="角色" width="100"/>
+              <el-table-column prop="classId" label="班级ID" width="90"/>
+              <el-table-column label="首次改密" width="110"><template #default="s"><el-tag :type="s.row.mustChangePassword?'warning':'success'">{{s.row.mustChangePassword?'待修改':'已完成'}}</el-tag></template></el-table-column>
+              <el-table-column prop="enabled" label="启用" width="80"/>
+              <el-table-column label="操作" width="120"><template #default="s"><el-button size="small" type="warning" @click="resetUserPassword(s.row)">重置密码</el-button></template></el-table-column>
+            </el-table>
+          </el-card>
+        </section>
+
+        <section v-else-if="activeMenu==='audit'">
+          <div class="page-heading"><div><h1>操作审计</h1><p>查看账号登录、用户导入、密码重置以及班级和课程维护记录。</p></div><el-button @click="loadAudit">刷新</el-button></div>
+          <el-card shadow="never"><el-table :data="auditLogs" stripe>
+            <el-table-column prop="createdAt" label="时间" min-width="170"/>
+            <el-table-column prop="actorUsername" label="操作人" width="120"/>
+            <el-table-column prop="action" label="动作" width="150"/>
+            <el-table-column prop="module" label="模块" width="100"/>
+            <el-table-column prop="targetId" label="对象ID" width="90"/>
+            <el-table-column prop="detail" label="详情" min-width="260"/>
+            <el-table-column prop="ipAddress" label="来源IP" width="130"/>
+          </el-table></el-card>
         </section>
 
         <section v-else-if="activeMenu==='take' && currentExam">

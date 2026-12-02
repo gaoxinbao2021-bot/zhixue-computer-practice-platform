@@ -51,3 +51,10 @@ Docker Compose 会启动独立的 `mysql-lab` MySQL 8.4 容器。该容器不映
 - 新安装使用更新后的 `schema.sql` 自动创建“每个学生至多一个 ACTIVE MySQL Lab 环境”的生成列唯一约束。已有数据库请在备份后人工执行 `backend/src/main/resources/db/migration/V1_0_2__mysql_lab_active_unique.sql`；该迁移不会由 MySQL 容器的初始化脚本自动执行。
 
 - MySQL Lab 使用独立的 `mysql-lab-net` 内部网络；只有后端服务和 mysql-lab 容器加入该网络，前端与业务 MySQL 不直接加入。后端仍连接默认业务网络，以访问业务库和可选的独立 Judge0 执行节点。
+
+## V1.0.3 账号与权限升级
+- 全新安装使用 `backend/src/main/resources/db/schema.sql`。
+- 已有数据库请先完整备份，再执行 `backend/src/main/resources/db/migration/V1_0_3__account_import_password_audit.sql`；该迁移新增首次改密标志与操作审计表。
+- 初始管理员由环境变量引导创建，不强制首次改密；管理员新增的教师/学生账号和 Excel 导入学生账号均强制首次改密。
+- Excel 导入接口只接收 .xlsx，限制 5MB。导入结果会返回随机初始密码，仅在该次响应中展示；请安全保存并分别交付，不要把包含密码的 Excel 或导入结果公开存放。
+- 教师数据范围按班级/课程创建者限制；管理员保留全校管理权限。已有班级/课程的 `created_by` 如为 NULL，教师将无法管理，请管理员核对并按实际归属补齐。

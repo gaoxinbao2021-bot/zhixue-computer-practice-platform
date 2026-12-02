@@ -59,3 +59,9 @@
 - `GET /api/papers` 和 `GET /api/papers/{id}`：管理员查看全校试卷；教师只能查看本人创建的试卷。教师发布考试时也只能关联本人试卷。
 
 - 题目编辑/停用：管理员可管理全部题目；教师只能修改或停用本人创建的题目。题库检索仍可用于教师从公共可见题目中选题组卷。
+
+## V1.0.3 账号与审计接口
+- `GET /api/users/import-template` 下载 Excel 模板；`POST /api/users/import/students` 上传 .xlsx 批量导入。
+- `POST /api/users/{id}/reset-password` 管理员重置并获取一次性临时密码；用户首次登录强制改密。
+- `POST /api/auth/change-password` 当前用户修改密码，newPassword 至少12位。
+- `GET /api/audit-logs?limit=100` 管理员查询最近操作审计，最多500条。
