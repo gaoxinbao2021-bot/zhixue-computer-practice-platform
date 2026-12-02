@@ -18,6 +18,20 @@ services:
       interval: 10s
       timeout: 5s
       retries: 20
+  mysql-lab:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_LAB_ROOT_PASSWORD:?Set MYSQL_LAB_ROOT_PASSWORD in .env}
+      TZ: Asia/Shanghai
+    command: ["--character-set-server=utf8mb4","--collation-server=utf8mb4_0900_ai_ci","--max-connections=300"]
+    volumes:
+      - mysql_lab_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL","mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
@@ -33,6 +47,7 @@ services:
     restart: unless-stopped
     depends_on:
       mysql: {condition: service_healthy}
+      mysql-lab: {condition: service_healthy}
     environment:
       DB_URL: jdbc:mysql://mysql:3306/zhixue?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
       DB_USERNAME: zhixue
@@ -41,6 +56,13 @@ services:
       BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-admin}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set BOOTSTRAP_ADMIN_PASSWORD in .env}
       BOOTSTRAP_ADMIN_DISPLAY_NAME: ${BOOTSTRAP_ADMIN_DISPLAY_NAME:-系统管理员}
+      MYSQL_LAB_ADMIN_URL: jdbc:mysql://mysql-lab:3306/mysql?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+      MYSQL_LAB_ADMIN_USERNAME: root
+      MYSQL_LAB_ADMIN_PASSWORD: ${MYSQL_LAB_ROOT_PASSWORD:?Set MYSQL_LAB_ROOT_PASSWORD in .env}
+      MYSQL_LAB_CREDENTIAL_SECRET: ${MYSQL_LAB_CREDENTIAL_SECRET:?Set MYSQL_LAB_CREDENTIAL_SECRET in .env}
+      MYSQL_LAB_MAX_QUERY_SECONDS: ${MYSQL_LAB_MAX_QUERY_SECONDS:-5}
+      MYSQL_LAB_MAX_ROWS: ${MYSQL_LAB_MAX_ROWS:-200}
+      MYSQL_LAB_MAX_CELL_CHARS: ${MYSQL_LAB_MAX_CELL_CHARS:-4096}
       TZ: Asia/Shanghai
     ports: ["8080:8080"]
 volumes:
