@@ -18,9 +18,12 @@ def network_guard():
  subprocess.run(["ip6tables","-I","OUTPUT","1","-m","owner","!","--uid-owner","0","-j","REJECT"],check=True)
 def child_setup(uid):
  resource.setrlimit(resource.RLIMIT_CPU,(15,15));resource.setrlimit(resource.RLIMIT_FSIZE,(2*1024*1024,2*1024*1024));resource.setrlimit(resource.RLIMIT_NOFILE,(32,32))
- try:resource.setrlimit(resource.RLIMIT_NPROC,(24,24))
- except (ValueError,OSError):pass
- if os.geteuid()==0:os.setgroups([]);os.setgid(uid);os.setuid(uid)
+ if os.geteuid()==0:
+  # The production runner uses a unique UID per job, so NPROC is scoped to that job.
+  # CI/unit tests run unprivileged under a shared runner UID; container pids_limit remains the outer guard there.
+  try:resource.setrlimit(resource.RLIMIT_NPROC,(24,24))
+  except (ValueError,OSError):pass
+  os.setgroups([]);os.setgid(uid);os.setuid(uid)
 def capture(f):
  f.flush();f.seek(0);raw=f.read(MAX_OUTPUT+1);return raw[:MAX_OUTPUT].decode("utf-8",errors="replace")+("\n[output truncated]" if len(raw)>MAX_OUTPUT else "")
 def stage(shell,script,cwd,uid,timeout):
