@@ -12,7 +12,7 @@ class RunnerTests(unittest.TestCase):
   with self.assertRaises(runner.RequestError):runner.validate({"shell":"CMD","setupScript":"","commandScript":"x","validationScript":"x","timeoutSeconds":3})
  def test_script_limit(self):
   with self.assertRaises(runner.RequestError):runner.validate({"shell":"BASH","setupScript":"","commandScript":"x"*(runner.MAX_SCRIPT+1),"validationScript":"x","timeoutSeconds":3})
- @unittest.skipUnless(shutil.which("pwsh"),"PowerShell not installed in CI runner")
+ @unittest.skipUnless(shutil.which("pwsh") and __import__("os").environ.get("ZHIXUE_POWERSHELL_TESTS")=="1","PowerShell integration test runs inside the built command-runner image")
  def test_powershell_file_result(self):
   r=runner.evaluate({"shell":"POWERSHELL","setupScript":"Set-Content x.txt seed","commandScript":"Add-Content x.txt done","validationScript":"Get-Content -Raw x.txt","timeoutSeconds":15});self.assertEqual(r["validationExitCode"],0,f"runner result: {r}");self.assertIn("done",r["validationOutput"])
 if __name__=="__main__":unittest.main()

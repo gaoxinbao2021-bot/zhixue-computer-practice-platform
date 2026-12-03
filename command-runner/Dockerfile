@@ -7,5 +7,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
  && rm -f /tmp/packages-microsoft-prod.deb && apt-get purge -y --auto-remove wget && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/command-runner
 COPY runner.py /opt/command-runner/runner.py
+COPY tests /opt/command-runner/tests
 EXPOSE 8090
 CMD ["python3","/opt/command-runner/runner.py"]
