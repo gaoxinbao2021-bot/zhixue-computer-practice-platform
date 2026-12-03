@@ -60,7 +60,7 @@ def cleanup_uid(uid):
   except (FileNotFoundError,PermissionError,ProcessLookupError,ValueError):pass
 def evaluate(d):
  shell,timeout=validate(d);os.makedirs(ROOT,exist_ok=True);work=tempfile.mkdtemp(prefix="job-",dir=ROOT);uid=random.SystemRandom().randint(100000,2000000000) if os.geteuid()==0 else os.getuid()
- if os.geteuid()==0:os.chown(work,uid,uid);os.chmod(work,0o700)
+ if os.geteuid()==0:os.chown(work,uid,uid)
  elapsed=0
  result={"phase":"","setupExitCode":0,"commandExitCode":-1,"validationExitCode":-1,"commandOutput":"","commandStderr":"","validationOutput":"","validationStderr":"","timedOut":False,"errorMessage":None,"elapsedMs":0}
  try:
@@ -74,7 +74,9 @@ def evaluate(d):
  except Exception as exc:result.update(phase=result["phase"] or "runner",errorMessage="runner error: "+type(exc).__name__,elapsedMs=elapsed);return result
  finally:
   cleanup_uid(uid)
-  try:os.chmod(work,0o700);shutil.rmtree(work,ignore_errors=True)
+  try:
+   if os.geteuid()==0:os.chown(work,0,0)
+   shutil.rmtree(work,ignore_errors=True)
   except OSError:pass
 class Handler(BaseHTTPRequestHandler):
  server_version="ZhixueCommandRunner"
