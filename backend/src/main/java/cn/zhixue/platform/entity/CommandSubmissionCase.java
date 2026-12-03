@@ -1,0 +1,2 @@
+package cn.zhixue.platform.entity;import com.baomidou.mybatisplus.annotation.*;import lombok.Data;import java.time.LocalDateTime;
+@Data @TableName("command_submission_case") public class CommandSubmissionCase {@TableId(type=IdType.AUTO) private Long id;private Long submissionId;private Long testCaseId;private Integer sortNo;private String status;private Boolean passed;private Integer awardedScore;private String actualOutput;private String stderr;private String errorMessage;private Long elapsedMs;private LocalDateTime createdAt;private LocalDateTime updatedAt;}

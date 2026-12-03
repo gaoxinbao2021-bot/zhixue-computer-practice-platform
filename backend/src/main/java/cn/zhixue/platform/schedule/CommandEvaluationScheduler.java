@@ -1,0 +1,2 @@
+package cn.zhixue.platform.schedule;import cn.zhixue.platform.service.CommandEvaluationService;import org.springframework.scheduling.annotation.Scheduled;import org.springframework.stereotype.Component;
+@Component public class CommandEvaluationScheduler {private final CommandEvaluationService service;public CommandEvaluationScheduler(CommandEvaluationService s){service=s;}@Scheduled(fixedDelayString="${app.command-runner.poll-delay-ms:2000}",initialDelayString="${app.command-runner.initial-delay-ms:5000}") public void poll(){service.processPendingSubmissions();}}

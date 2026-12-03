@@ -52,6 +52,11 @@ const sqlPollTimers = new Map<number,ReturnType<typeof setTimeout>>()
 const sqlCaseDialogVisible = ref(false)
 const sqlCaseQuestion = ref<Question | null>(null)
 const sqlCases = ref<any[]>([])
+const commandSubmissions = reactive<Record<number,any>>({})
+const commandPollTimers = new Map<number,ReturnType<typeof setTimeout>>()
+const commandCaseDialogVisible = ref(false)
+const commandCaseQuestion = ref<Question | null>(null)
+const commandCases = ref<any[]>([])
 const autosaveStatus = ref('尚未开始作答')
 let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
 const lastResult = ref<any>(null)
@@ -189,6 +194,7 @@ async function createQuestion(){
     ElMessage.success('题目已加入题库');questionForm.title='';await loadQuestions()
     if(data.type==='PROGRAM')await openProgramCases(data)
     if(data.type==='SQL')await openSqlCases(data)
+    if(data.type==='COMMAND')await openCommandCases(data)
   }catch(e:any){if(e instanceof SyntaxError)ElMessage.error('选项和答案必须填写合法 JSON，例如单选答案填写 "A"（含双引号）');else notifyError(e)}
 }
 async function openProgramCases(question:Question){
@@ -247,6 +253,23 @@ async function saveSqlCases(){
     ElMessage.success('SQL 测试点已保存。新建试卷时将固定保存测试数据和标准结果。')
   }catch(e:any){if(e instanceof SyntaxError)ElMessage.error('期望结果必须填写合法 JSON 二维数组，例如 [[1,"张三"],[2,"李四"]]');else notifyError(e)}
 }
+
+async function openCommandCases(question:Question){
+ commandCaseQuestion.value=question
+ try{const {data}=await api.get(`/questions/${question.id}/command-test-cases`);commandCases.value=(data||[]).map((x:any)=>({...x}))}catch(e){notifyError(e);commandCases.value=[]}
+ if(!commandCases.value.length)commandCases.value=[{shell:'BASH',setupScript:'',validationScript:"test -f result.txt && printf OK || printf MISSING",expectedOutput:'OK',expectedExitCode:0,weight:1,hidden:true,timeoutSeconds:5}]
+ commandCaseDialogVisible.value=true
+}
+function addCommandCase(){commandCases.value.push({shell:'BASH',setupScript:'',validationScript:"test -f result.txt && printf OK || printf MISSING",expectedOutput:'OK',expectedExitCode:0,weight:1,hidden:true,timeoutSeconds:5})}
+function removeCommandCase(i:number){commandCases.value.splice(i,1)}
+async function saveCommandCases(){
+ if(!commandCaseQuestion.value)return
+ try{if(!commandCases.value.length)throw new Error('至少配置一个命令测试点')
+  for(const x of commandCases.value){if(!String(x.validationScript||'').trim())throw new Error('每个测试点都必须填写验证脚本');if(x.expectedOutput===undefined||x.expectedOutput===null)throw new Error('请填写验证脚本期望输出，可为空字符串')}
+  const items=commandCases.value.map(x=>({shell:x.shell,setupScript:x.setupScript||'',validationScript:x.validationScript,expectedOutput:x.expectedOutput,expectedExitCode:Number(x.expectedExitCode??0),weight:Number(x.weight||1),hidden:Boolean(x.hidden),timeoutSeconds:Number(x.timeoutSeconds||5)}))
+  const {data}=await api.put(`/questions/${commandCaseQuestion.value.id}/command-test-cases`,{items});commandCases.value=data;commandCaseDialogVisible.value=false;ElMessage.success('命令测试点已保存；新组卷时将固定快照。')
+ }catch(e){notifyError(e)}
+}
 async function loadPapers(){const {data}=await api.get('/papers');papers.value=data}
 function onPaperSelectionChange(rows:Question[]){paperForm.questionIds=rows.map(r=>r.id)}
 async function createPaper(){
@@ -293,6 +316,7 @@ async function startExam(exam:Exam){
       }
     }
     Object.keys(sqlSubmissions).forEach(k=>delete sqlSubmissions[Number(k)])
+    Object.keys(commandSubmissions).forEach(k=>delete commandSubmissions[Number(k)])
     const sqlQuestions=(data.questions || []).filter((q:PaperQuestion)=>q.type==='SQL')
     for(const q of sqlQuestions){
       try{
@@ -303,6 +327,8 @@ async function startExam(exam:Exam){
         }
       }catch(e){notifyError(e)}
     }
+    const commandQuestions=(data.questions || []).filter((q:PaperQuestion)=>q.type==='COMMAND')
+    for(const q of commandQuestions){try{const latest=await api.get(`/attempts/${data.attemptId}/command-submissions/latest`,{params:{paperQuestionId:q.id}});if(latest.data){commandSubmissions[q.id]=latest.data;if(!['GRADED','FAILED'].includes(latest.data.status))scheduleCommandPoll(q.id,latest.data.submissionId)}}catch(e){notifyError(e)}}
   }catch(e){notifyError(e)}
 }
 async function loadQuestionsForAttempt(examId:number){
@@ -323,7 +349,7 @@ watch(answers,()=>{
   if(autoSaveTimer)clearTimeout(autoSaveTimer)
   autoSaveTimer=setTimeout(()=>saveExamAnswers(false),1200)
 },{deep:true})
-onBeforeUnmount(()=>{if(autoSaveTimer)clearTimeout(autoSaveTimer);for(const timer of programPollTimers.values())clearTimeout(timer);programPollTimers.clear();for(const timer of sqlPollTimers.values())clearTimeout(timer);sqlPollTimers.clear();disposeIdeEditor();disposeMysqlLabEditor()})
+onBeforeUnmount(()=>{if(autoSaveTimer)clearTimeout(autoSaveTimer);for(const timer of programPollTimers.values())clearTimeout(timer);programPollTimers.clear();for(const timer of sqlPollTimers.values())clearTimeout(timer);sqlPollTimers.clear();for(const timer of commandPollTimers.values())clearTimeout(timer);commandPollTimers.clear();disposeIdeEditor();disposeMysqlLabEditor()})
 async function submitExam(){
   if(!currentExam.value)return
   try{
@@ -333,11 +359,14 @@ async function submitExam(){
     lastResult.value=data;currentExam.value=null;attemptId.value=null
     const waiting=Object.values(programSubmissions).some(x=>!['GRADED','FAILED'].includes(x.status))
       || Object.values(sqlSubmissions).some(x=>!['GRADED','FAILED'].includes(x.status))
-    ElMessage.success(waiting?'已交卷，程序与 SQL 题正在后台自动评测':'已交卷，自动评分完成；如有主观题请等待教师阅卷')
+      || Object.values(commandSubmissions).some(x=>!['GRADED','FAILED'].includes(x.status))
+    ElMessage.success(waiting?'已交卷，程序、SQL 或命令题正在后台自动评测':'已交卷，自动评分完成；如有主观题请等待教师阅卷')
     for(const timer of programPollTimers.values())clearTimeout(timer)
     programPollTimers.clear()
     for(const timer of sqlPollTimers.values())clearTimeout(timer)
     sqlPollTimers.clear()
+    for(const timer of commandPollTimers.values())clearTimeout(timer)
+    commandPollTimers.clear()
     activeMenu.value='overview'
   }catch(e:any){if(e!=='cancel')notifyError(e)}
 }
@@ -354,7 +383,7 @@ async function selectAttempt(id:number){
   selectedAttempt.value=id
   try{
     const {data}=await api.get(`/attempts/${id}/answers`)
-    gradingAnswers.value=data.filter((a:GradeAnswer)=>a.manualPending && !['PROGRAM','SQL'].includes(a.type))
+    gradingAnswers.value=data.filter((a:GradeAnswer)=>a.manualPending && !['PROGRAM','SQL','COMMAND'].includes(a.type))
     Object.keys(gradeScores).forEach(k=>delete gradeScores[Number(k)])
     for(const answer of gradingAnswers.value) gradeScores[answer.answerId]=answer.currentScore || 0
   }catch(e){notifyError(e)}
@@ -576,6 +605,11 @@ async function refreshSqlSubmission(questionId:number,submissionId:number){
     else sqlPollTimers.delete(questionId)
   }catch(e){notifyError(e);sqlPollTimers.delete(questionId)}
 }
+
+async function submitCommandCode(q:PaperQuestion){if(!attemptId.value)return;const sourceCommand=answers[q.id]||'';if(!sourceCommand.trim()){ElMessage.warning('请先输入命令或脚本');return}
+ try{const {data}=await api.post(`/attempts/${attemptId.value}/command-submissions`,{paperQuestionId:q.id,sourceCommand});commandSubmissions[q.id]=data;ElMessage.success('命令已提交，独立运行节点评测中');if(!['GRADED','FAILED'].includes(data.status))scheduleCommandPoll(q.id,data.submissionId)}catch(e){notifyError(e)}}
+function scheduleCommandPoll(qid:number,id:number){const old=commandPollTimers.get(qid);if(old)clearTimeout(old);const t=setTimeout(()=>{void refreshCommandSubmission(qid,id)},1500);commandPollTimers.set(qid,t)}
+async function refreshCommandSubmission(qid:number,id:number){try{const {data}=await api.get(`/command-submissions/${id}`);commandSubmissions[qid]=data;if(!['GRADED','FAILED'].includes(data.status))scheduleCommandPoll(qid,id);else commandPollTimers.delete(qid)}catch(e){notifyError(e);commandPollTimers.delete(qid)}}
 async function submitProgramCode(question:PaperQuestion){
   if(!attemptId.value)return
   const language=programLanguageByQuestion[question.id] || runLanguages.value[0]?.key
@@ -800,7 +834,7 @@ onMounted(()=>{if(token.value)loadMe()})
           <el-card shadow="never"><template #header><div class="card-header"><b>题目检索</b><el-button @click="loadQuestions">查询</el-button></div></template>
             <el-form inline><el-form-item label="课程"><el-select v-model="questionFilter.courseId" clearable><el-option v-for="c in courses" :key="c.id" :label="c.name" :value="c.id"/></el-select></el-form-item><el-form-item label="题型"><el-select v-model="questionFilter.type" clearable><el-option v-for="t in ['SINGLE_CHOICE','MULTIPLE_CHOICE','TRUE_FALSE','FILL_BLANK','COMMAND','SQL','PROGRAM','SHORT_ANSWER']" :key="t" :label="questionTypeLabel(t)" :value="t"/></el-select></el-form-item><el-form-item label="关键词"><el-input v-model="questionFilter.keyword" placeholder="题目标题关键词"/></el-form-item></el-form>
             <el-form inline><el-form-item label="标签"><el-select v-model="questionFilter.tagIds" multiple collapse-tags><el-option v-for="t in tags" :key="t.id" :label="t.name" :value="t.id"/></el-select></el-form-item><el-form-item label="匹配关系"><el-radio-group v-model="questionFilter.tagMode"><el-radio-button label="any">任一标签</el-radio-button><el-radio-button label="all">全部标签</el-radio-button></el-radio-group></el-form-item></el-form>
-            <el-table :data="questions"><el-table-column prop="id" label="ID" width="70"/><el-table-column prop="title" label="题目标题" min-width="220"/><el-table-column prop="type" label="题型"><template #default="s">{{questionTypeLabel(s.row.type)}}</template></el-table-column><el-table-column prop="difficulty" label="难度" width="90"/><el-table-column prop="defaultScore" label="分值" width="70"/><el-table-column label="标签" min-width="180"><template #default="s"><el-tag v-for="id in s.row.tagIds" :key="id" size="small" class="tag-gap">{{tags.find(t=>t.id===id)?.name || id}}</el-tag></template></el-table-column><el-table-column label="自动评测测试点" width="160"><template #default="s"><el-button v-if="s.row.type==='PROGRAM'" size="small" @click="openProgramCases(s.row)">程序测试点</el-button><el-button v-else-if="s.row.type==='SQL'" size="small" @click="openSqlCases(s.row)">SQL 测试点</el-button><span v-else class="muted">—</span></template></el-table-column></el-table>
+            <el-table :data="questions"><el-table-column prop="id" label="ID" width="70"/><el-table-column prop="title" label="题目标题" min-width="220"/><el-table-column prop="type" label="题型"><template #default="s">{{questionTypeLabel(s.row.type)}}</template></el-table-column><el-table-column prop="difficulty" label="难度" width="90"/><el-table-column prop="defaultScore" label="分值" width="70"/><el-table-column label="标签" min-width="180"><template #default="s"><el-tag v-for="id in s.row.tagIds" :key="id" size="small" class="tag-gap">{{tags.find(t=>t.id===id)?.name || id}}</el-tag></template></el-table-column><el-table-column label="自动评测测试点" width="160"><template #default="s"><el-button v-if="s.row.type==='PROGRAM'" size="small" @click="openProgramCases(s.row)">程序测试点</el-button><el-button v-else-if="s.row.type==='SQL'" size="small" @click="openSqlCases(s.row)">SQL 测试点</el-button><el-button v-else-if="s.row.type==='COMMAND'" size="small" @click="openCommandCases(s.row)">命令测试点</el-button><span v-else class="muted">—</span></template></el-table-column></el-table>
           </el-card>
           <el-dialog v-model="programCaseDialogVisible" title="程序设计题 · 自动评测测试点" width="860px">
             <el-alert type="info" :closable="false" show-icon title="测试点会随试卷一起保存快照。隐藏测试点不会向学生返回输入数据和标准答案；每个测试点按权重分配题目分值。"/>
@@ -828,6 +862,21 @@ onMounted(()=>{if(token.value)loadMe()})
             </div>
             <el-button plain @click="addSqlCase">新增测试点</el-button>
             <template #footer><el-button @click="sqlCaseDialogVisible=false">取消</el-button><el-button type="primary" @click="saveSqlCases">保存 SQL 测试点</el-button></template>
+          </el-dialog>
+          <el-dialog v-model="commandCaseDialogVisible" title="命令练习题 · 隔离自动评测测试点" width="960px">
+            <el-alert type="warning" :closable="false" show-icon title="支持 Linux Bash 与 Linux PowerShell 7。运行环境不是 Windows Server，Windows 专有服务、角色、注册表和管理模块不适用。"/>
+            <div v-for="(item,index) in commandCases" :key="index" class="grade-item"><div class="card-header"><b>测试点 {{index+1}}</b><el-button type="danger" text @click="removeCommandCase(index)">删除</el-button></div>
+              <el-form label-position="top"><el-row :gutter="12">
+                <el-col :span="8"><el-form-item label="命令环境"><el-select v-model="item.shell"><el-option label="Linux Bash" value="BASH"/><el-option label="PowerShell 7" value="POWERSHELL"/></el-select></el-form-item></el-col>
+                <el-col :span="8"><el-form-item label="学生命令期望退出码"><el-input-number v-model="item.expectedExitCode" :min="0" :max="255"/></el-form-item></el-col>
+                <el-col :span="8"><el-form-item label="时限（秒）"><el-input-number v-model="item.timeoutSeconds" :min="1" :max="15"/></el-form-item></el-col></el-row>
+                <el-form-item label="初始化脚本（每测试点独立目录）"><el-input v-model="item.setupScript" type="textarea" :rows="3"/></el-form-item>
+                <el-form-item label="教师验证脚本（检查文件/状态并输出结果）"><el-input v-model="item.validationScript" type="textarea" :rows="3"/></el-form-item>
+                <el-form-item label="验证脚本期望输出"><el-input v-model="item.expectedOutput" type="textarea" :rows="2"/></el-form-item></el-form>
+              <div class="form-line"><span>权重</span><el-input-number v-model="item.weight" :min="1" :max="1000"/><el-checkbox v-model="item.hidden">隐藏测试点</el-checkbox></div>
+            </div>
+            <el-button plain @click="addCommandCase">新增测试点</el-button>
+            <template #footer><el-button @click="commandCaseDialogVisible=false">取消</el-button><el-button type="primary" @click="saveCommandCases">保存测试点</el-button></template>
           </el-dialog>
         </section>
 
@@ -1013,7 +1062,12 @@ onMounted(()=>{if(token.value)loadMe()})
           <el-input v-model="answers[q.id]" type="textarea" :rows="10" placeholder="请填写 SQL 脚本。支持多条 SQL 语句；创建存储过程、函数或触发器时，请在定义前使用 DELIMITER //，定义结束后写 //，最后切回 DELIMITER ;。"/>
           <div v-if="sqlSubmissions[q.id]" class="muted">最近一次评测：{{sqlSubmissions[q.id].passedCases}} / {{sqlSubmissions[q.id].totalCases}} 个测试点通过；得分 {{sqlSubmissions[q.id].score}} / {{sqlSubmissions[q.id].maxScore}}。{{['GRADED','FAILED'].includes(sqlSubmissions[q.id].status)?'评测已结束。':'正在独立数据库中执行，请稍候。'}}</div>
         </div>
-        <div v-else><el-input v-model="answers[q.id]" type="textarea" :rows="5" placeholder="请输入答案；命令和简答题提交后由教师人工阅卷。"/></div>
+        <div v-else-if="q.type==='COMMAND'" class="program-answer">
+          <div class="form-line"><el-button type="primary" @click="submitCommandCode(q)">提交命令并自动评测</el-button><el-tag :type="commandSubmissions[q.id]?.status==='GRADED'?'success':commandSubmissions[q.id]?'warning':'info'">{{commandSubmissions[q.id]?.status || '尚未评测'}}</el-tag></div>
+          <el-input v-model="answers[q.id]" type="textarea" :rows="8" placeholder="输入 Linux Bash 或 PowerShell 7 命令/脚本。每个测试点使用独立临时目录，命令不能访问外网。"/>
+          <div v-if="commandSubmissions[q.id]" class="muted">最近评测：{{commandSubmissions[q.id].passedCases}} / {{commandSubmissions[q.id].totalCases}} 个测试点通过；得分 {{commandSubmissions[q.id].score}} / {{commandSubmissions[q.id].maxScore}}。{{['GRADED','FAILED'].includes(commandSubmissions[q.id].status)?'评测已结束。':'独立运行节点评测中。'}}</div>
+        </div>
+        <div v-else><el-input v-model="answers[q.id]" type="textarea" :rows="5" placeholder="请输入答案；简答题提交后由教师人工阅卷。"/></div>
       </div>
     </div>
     <div class="exam-foot"><span>共 {{examQuestions.length}} 题 · 已填写 {{Object.values(answers).filter(Boolean).length}} 题 · {{autosaveStatus}}</span><div><el-button @click="saveExamAnswers">保存进度</el-button><el-button type="danger" @click="submitExam">提交试卷</el-button></div></div>

@@ -1,0 +1,2 @@
+package cn.zhixue.platform.service;import org.junit.jupiter.api.Test;import static org.junit.jupiter.api.Assertions.*;
+class CommandOutputComparatorTest {@Test void normalizesNewlines(){assertTrue(CommandOutputComparator.matches("  OK\r\nDONE\r\n","OK\nDONE"));}@Test void preservesInnerSpaces(){assertFalse(CommandOutputComparator.matches("user  name","user name"));}@Test void nullAsEmpty(){assertTrue(CommandOutputComparator.matches(null,""));}}

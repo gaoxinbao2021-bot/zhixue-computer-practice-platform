@@ -1,0 +1,1 @@
+package cn.zhixue.platform.mapper;import cn.zhixue.platform.entity.CommandTestCase;import com.baomidou.mybatisplus.core.mapper.BaseMapper;public interface CommandTestCaseMapper extends BaseMapper<CommandTestCase> {}

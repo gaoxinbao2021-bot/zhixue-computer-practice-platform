@@ -1,0 +1,1 @@
+package cn.zhixue.platform.mapper;import cn.zhixue.platform.entity.CommandSubmission;import com.baomidou.mybatisplus.core.mapper.BaseMapper;public interface CommandSubmissionMapper extends BaseMapper<CommandSubmission> {}

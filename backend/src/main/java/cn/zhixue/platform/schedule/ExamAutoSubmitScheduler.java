@@ -23,10 +23,11 @@ public class ExamAutoSubmitScheduler {
     private final ObjectiveAnswerMatcher matcher;
     private final ProgramSubmissionMapper programSubmissions;
     private final SqlSubmissionMapper sqlSubmissions;
+    private final CommandSubmissionMapper commandSubmissions;
 
     public ExamAutoSubmitScheduler(ExamMapper exams, ExamAttemptMapper attempts,
             PaperQuestionMapper paperQuestions, ExamAnswerMapper answers, ObjectiveAnswerMatcher matcher,
-            ProgramSubmissionMapper programSubmissions, SqlSubmissionMapper sqlSubmissions) {
+            ProgramSubmissionMapper programSubmissions, SqlSubmissionMapper sqlSubmissions, CommandSubmissionMapper commandSubmissions) {
         this.exams = exams;
         this.attempts = attempts;
         this.paperQuestions = paperQuestions;
@@ -34,6 +35,7 @@ public class ExamAutoSubmitScheduler {
         this.matcher = matcher;
         this.programSubmissions = programSubmissions;
         this.sqlSubmissions = sqlSubmissions;
+        this.commandSubmissions = commandSubmissions;
     }
 
     @Scheduled(fixedDelayString = "${app.exam.auto-submit-delay-ms:30000}",
@@ -117,12 +119,13 @@ public class ExamAutoSubmitScheduler {
                         manualPending = true;
                     }
                     answer.setCorrect(null);
-                } else {
+                } else if ("COMMAND".equals(item.getSnapshotType())) {
+                    CommandSubmission latest=commandSubmissions.selectOne(new LambdaQueryWrapper<CommandSubmission>().eq(CommandSubmission::getAttemptId,current.getId()).eq(CommandSubmission::getPaperQuestionId,item.getId()).orderByDesc(CommandSubmission::getId).last("LIMIT 1"));
+                    if(latest==null){answer.setScore(0);answer.setManualPending(false);}
+                    else if("GRADED".equals(latest.getStatus())||"FAILED".equals(latest.getStatus())){answer.setScore(latest.getScore()==null?0:latest.getScore());answer.setManualPending(false);objectiveScore+=answer.getScore();}
+                    else{answer.setScore(0);answer.setManualPending(true);manualPending=true;}
                     answer.setCorrect(null);
-                    answer.setScore(0);
-                    answer.setManualPending(true);
-                    manualPending = true;
-                }
+                } else {answer.setCorrect(null);answer.setScore(0);answer.setManualPending(true);manualPending=true;}
                 if (answer.getId() == null) answers.insert(answer);
                 else answers.updateById(answer);
             }

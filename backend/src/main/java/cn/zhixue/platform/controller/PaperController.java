@@ -15,9 +15,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 @RestController @RequestMapping("/api/papers")
 public class PaperController {
- private final ExamPaperMapper papers;private final PaperQuestionMapper items;private final QuestionMapper questions;private final CourseMapper courses;private final CourseAccessService courseAccess;private final ProgramTestCaseMapper programTestCases;private final ExamProgramTestCaseMapper examProgramTestCases;private final SqlTestCaseMapper sqlTestCases;private final ExamSqlTestCaseMapper examSqlTestCases;
- public PaperController(ExamPaperMapper papers,PaperQuestionMapper items,QuestionMapper questions,CourseMapper courses,CourseAccessService courseAccess,ProgramTestCaseMapper programTestCases,ExamProgramTestCaseMapper examProgramTestCases,SqlTestCaseMapper sqlTestCases,ExamSqlTestCaseMapper examSqlTestCases){
-  this.papers=papers;this.items=items;this.questions=questions;this.courses=courses;this.courseAccess=courseAccess;this.programTestCases=programTestCases;this.examProgramTestCases=examProgramTestCases;this.sqlTestCases=sqlTestCases;this.examSqlTestCases=examSqlTestCases;
+ private final ExamPaperMapper papers;private final PaperQuestionMapper items;private final QuestionMapper questions;private final CourseMapper courses;private final CourseAccessService courseAccess;private final ProgramTestCaseMapper programTestCases;private final ExamProgramTestCaseMapper examProgramTestCases;private final SqlTestCaseMapper sqlTestCases;private final ExamSqlTestCaseMapper examSqlTestCases;private final CommandTestCaseMapper commandTestCases;private final ExamCommandTestCaseMapper examCommandTestCases;
+ public PaperController(ExamPaperMapper papers,PaperQuestionMapper items,QuestionMapper questions,CourseMapper courses,CourseAccessService courseAccess,ProgramTestCaseMapper programTestCases,ExamProgramTestCaseMapper examProgramTestCases,SqlTestCaseMapper sqlTestCases,ExamSqlTestCaseMapper examSqlTestCases,CommandTestCaseMapper commandTestCases,ExamCommandTestCaseMapper examCommandTestCases){
+  this.papers=papers;this.items=items;this.questions=questions;this.courses=courses;this.courseAccess=courseAccess;this.programTestCases=programTestCases;this.examProgramTestCases=examProgramTestCases;this.sqlTestCases=sqlTestCases;this.examSqlTestCases=examSqlTestCases;this.commandTestCases=commandTestCases;this.examCommandTestCases=examCommandTestCases;
  }
  @GetMapping @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
  public List<ExamPaper> list(@AuthenticationPrincipal UserPrincipal user){
@@ -36,9 +36,10 @@ public class PaperController {
    if("PROGRAM".equals(q.getType()) && programTestCases.selectCount(new LambdaQueryWrapper<ProgramTestCase>()
       .eq(ProgramTestCase::getQuestionId,q.getId()))==0)
     throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"程序设计题必须先配置至少一个测试点再组卷: "+q.getTitle());
-   if("SQL".equals(q.getType()) && sqlTestCases.selectCount(new LambdaQueryWrapper<SqlTestCase>()
-      .eq(SqlTestCase::getQuestionId,q.getId()))==0)
+   if("SQL".equals(q.getType()) && sqlTestCases.selectCount(new LambdaQueryWrapper<SqlTestCase>().eq(SqlTestCase::getQuestionId,q.getId()))==0)
     throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"SQL 题必须先配置至少一个测试点再组卷: "+q.getTitle());
+   if("COMMAND".equals(q.getType()) && commandTestCases.selectCount(new LambdaQueryWrapper<CommandTestCase>().eq(CommandTestCase::getQuestionId,q.getId()))==0)
+    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"命令题必须先配置至少一个命令测试点再组卷: "+q.getTitle());
    total+=pi.score();
   }
   ExamPaper p=new ExamPaper();p.setTitle(req.title());p.setCourseId(req.courseId());p.setDescription(req.description());
@@ -60,16 +61,8 @@ public class PaperController {
      snapshot.setHidden(source.getHidden());examProgramTestCases.insert(snapshot);
     }
    }
-   if("SQL".equals(q.getType())){
-    List<SqlTestCase> configured=sqlTestCases.selectList(new LambdaQueryWrapper<SqlTestCase>()
-     .eq(SqlTestCase::getQuestionId,q.getId()).orderByAsc(SqlTestCase::getSortNo));
-    for(SqlTestCase source:configured){
-     ExamSqlTestCase snapshot=new ExamSqlTestCase();snapshot.setPaperQuestionId(item.getId());
-     snapshot.setSortNo(source.getSortNo());snapshot.setSetupSql(source.getSetupSql());
-     snapshot.setValidationSql(source.getValidationSql());snapshot.setExpectedResultJson(source.getExpectedResultJson());
-     snapshot.setWeight(source.getWeight());snapshot.setHidden(source.getHidden());examSqlTestCases.insert(snapshot);
-    }
-   }
+   if("SQL".equals(q.getType())){List<SqlTestCase> configured=sqlTestCases.selectList(new LambdaQueryWrapper<SqlTestCase>().eq(SqlTestCase::getQuestionId,q.getId()).orderByAsc(SqlTestCase::getSortNo));for(SqlTestCase source:configured){ExamSqlTestCase snapshot=new ExamSqlTestCase();snapshot.setPaperQuestionId(item.getId());snapshot.setSortNo(source.getSortNo());snapshot.setSetupSql(source.getSetupSql());snapshot.setValidationSql(source.getValidationSql());snapshot.setExpectedResultJson(source.getExpectedResultJson());snapshot.setWeight(source.getWeight());snapshot.setHidden(source.getHidden());examSqlTestCases.insert(snapshot);}}
+   if("COMMAND".equals(q.getType())){List<CommandTestCase> configured=commandTestCases.selectList(new LambdaQueryWrapper<CommandTestCase>().eq(CommandTestCase::getQuestionId,q.getId()).orderByAsc(CommandTestCase::getSortNo));for(CommandTestCase source:configured){ExamCommandTestCase snapshot=new ExamCommandTestCase();snapshot.setPaperQuestionId(item.getId());snapshot.setSortNo(source.getSortNo());snapshot.setShell(source.getShell());snapshot.setSetupScript(source.getSetupScript());snapshot.setValidationScript(source.getValidationScript());snapshot.setExpectedOutput(source.getExpectedOutput());snapshot.setExpectedExitCode(source.getExpectedExitCode());snapshot.setWeight(source.getWeight());snapshot.setHidden(source.getHidden());snapshot.setTimeoutSeconds(source.getTimeoutSeconds());examCommandTestCases.insert(snapshot);}}
   }
   return p;
  }

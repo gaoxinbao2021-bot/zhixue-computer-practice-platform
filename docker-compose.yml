@@ -53,6 +53,7 @@ services:
     depends_on:
       mysql: {condition: service_healthy}
       mysql-lab: {condition: service_healthy}
+      command-runner: {condition: service_healthy}
     environment:
       DB_URL: jdbc:mysql://mysql:3306/zhixue?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
       DB_USERNAME: zhixue
@@ -74,11 +75,45 @@ services:
       SQL_EVALUATION_MAX_STATEMENTS: ${SQL_EVALUATION_MAX_STATEMENTS:-80}
       SQL_EVALUATION_MAX_SOURCE_CHARS: ${SQL_EVALUATION_MAX_SOURCE_CHARS:-50000}
       SQL_EVALUATION_MAX_CASE_SECONDS: ${SQL_EVALUATION_MAX_CASE_SECONDS:-15}
+      COMMAND_RUNNER_URL: http://command-runner:8090
+      COMMAND_RUNNER_TOKEN: ${COMMAND_RUNNER_TOKEN:?Set COMMAND_RUNNER_TOKEN in .env}
+      COMMAND_EVALUATION_POLL_DELAY_MS: ${COMMAND_EVALUATION_POLL_DELAY_MS:-2000}
+      COMMAND_EVALUATION_INITIAL_DELAY_MS: ${COMMAND_EVALUATION_INITIAL_DELAY_MS:-5000}
+      COMMAND_EVALUATION_MAX_CASES: ${COMMAND_EVALUATION_MAX_CASES:-12}
+      COMMAND_EVALUATION_MAX_SOURCE_CHARS: ${COMMAND_EVALUATION_MAX_SOURCE_CHARS:-20000}
+      COMMAND_EVALUATION_MAX_TIMEOUT_SECONDS: ${COMMAND_EVALUATION_MAX_TIMEOUT_SECONDS:-15}
       TZ: Asia/Shanghai
     ports: ["127.0.0.1:${BACKEND_HOST_PORT:-8080}:8080"]
-    networks: [default, mysql-lab-net]
+    networks: [default, mysql-lab-net, command-runner-net]
+  command-runner:
+    build: ./command-runner
+    restart: unless-stopped
+    init: true
+    cpus: 1.0
+    mem_limit: 1g
+    pids_limit: 96
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN, KILL, NET_ADMIN]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+      - /workspace:rw,noexec,nosuid,nodev,size=96m,mode=1777
+    environment:
+      COMMAND_RUNNER_TOKEN: ${COMMAND_RUNNER_TOKEN:?Set COMMAND_RUNNER_TOKEN in .env}
+      COMMAND_RUNNER_PORT: 8090
+      COMMAND_RUNNER_WORKSPACE: /workspace
+      PYTHONDONTWRITEBYTECODE: 1
+    networks: [command-runner-net]
+    healthcheck:
+      test: ["CMD","python3","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health',timeout=2).read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
 networks:
   mysql-lab-net:
+    internal: true
+  command-runner-net:
     internal: true
 volumes:
   mysql_data:

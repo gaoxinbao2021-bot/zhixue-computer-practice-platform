@@ -1,0 +1,2 @@
+package cn.zhixue.platform.entity;import com.baomidou.mybatisplus.annotation.*;import lombok.Data;import java.time.LocalDateTime;
+@Data @TableName("command_test_case") public class CommandTestCase {@TableId(type=IdType.AUTO) private Long id;private Long questionId;private Integer sortNo;private String shell;private String setupScript;private String validationScript;private String expectedOutput;private Integer expectedExitCode;private Integer weight;private Boolean hidden;private Integer timeoutSeconds;private LocalDateTime createdAt;}

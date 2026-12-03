@@ -53,6 +53,14 @@ app:
     max-query-seconds: ${MYSQL_LAB_MAX_QUERY_SECONDS:5}
     max-rows: ${MYSQL_LAB_MAX_ROWS:200}
     max-cell-chars: ${MYSQL_LAB_MAX_CELL_CHARS:4096}
+  command-runner:
+    base-url: ${COMMAND_RUNNER_URL:}
+    token: ${COMMAND_RUNNER_TOKEN:}
+    poll-delay-ms: ${COMMAND_EVALUATION_POLL_DELAY_MS:2000}
+    initial-delay-ms: ${COMMAND_EVALUATION_INITIAL_DELAY_MS:5000}
+    max-cases: ${COMMAND_EVALUATION_MAX_CASES:12}
+    max-source-chars: ${COMMAND_EVALUATION_MAX_SOURCE_CHARS:20000}
+    max-timeout-seconds: ${COMMAND_EVALUATION_MAX_TIMEOUT_SECONDS:15}
 logging:
   level:
     cn.zhixue: INFO

@@ -1,0 +1,1 @@
+package cn.zhixue.platform.service;public final class CommandOutputComparator {private CommandOutputComparator(){}public static String normalize(String v){return v==null?"":v.replace("\r\n","\n").replace('\r','\n').strip();}public static boolean matches(String expected,String actual){return normalize(expected).equals(normalize(actual));}}

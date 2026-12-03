@@ -33,7 +33,7 @@
 - `GET /api/exams/{id}/analysis`：教师查询基础统计。
 
 ## 自动评分边界
-自动评分覆盖单选、多选、判断、填空；V1.0 D2 增加 C/C++/Java/Python/C# 程序题 Judge0 隐藏测试点评测，V1.0 D3 增加 SELECT、DML、DDL、存储过程、函数和触发器类 SQL 题的独立 MySQL 自动评测。命令题和简答题仍进入教师人工阅卷。学生代码和 SQL 均不会在业务容器或平台业务数据库中直接执行。
+自动评分覆盖单选、多选、判断、填空；D2 增加程序题 Judge0 隐藏测试点评测，D3 增加 SQL/存储过程/函数/触发器独立 MySQL Lab 自动评测，D4 增加 Bash / PowerShell 7 命令题独立容器自动评测。简答题仍由教师阅卷。代码、SQL 和命令均不在业务容器或业务数据库中执行。
 ## 在线编程运行（Judge0 适配器）
 - `GET /api/code/languages`：返回已配置的语言键和 Judge0 language ID。
 - `POST /api/code/submissions`：提交代码，参数为 `language`、`sourceCode`、`stdin`，返回本地 submissionId 和执行节点 token。
@@ -94,3 +94,12 @@ SQL 测试点由初始化脚本、验证 SELECT/WITH 查询、期望结果 JSON�
 临时用户仅获得该 schema 内 SELECT/INSERT/UPDATE/DELETE、建表/改表/删表、索引、视图查看、创建/执行/修改存储过程与函数、触发器等所需权限；不授予 FILE、全局管理、用户授权、事件调度等权限。学生端只返回提交状态、通过用例数和分数，不返回隐藏测试数据或验证查询结果。脚本支持多条语句及 MySQL 客户端 `DELIMITER` 语法。默认每测试点最多15秒、每脚本最多80条语句、最多20个测试点、最多5万字符；结果集行数和字段长度沿用 MySQL Lab 限制。
 
 存量数据库升级先备份，再执行 `V1_0_6__sql_auto_evaluation.sql`。D3 使用独立 MySQL Lab 服务，务必保持该容器与业务 MySQL 分离，且不要把其 root 凭据传给学生端。
+
+## V1.0 D4 命令行练习自动评测
+- `GET/PUT /api/questions/{questionId}/command-test-cases`：题目创建者/管理员查看或替换测试点。字段包括 shell、setupScript、validationScript、expectedOutput、expectedExitCode、weight、hidden、timeoutSeconds。
+- `POST /api/attempts/{attemptId}/command-submissions`：学生提交，body：`{"paperQuestionId":12,"sourceCommand":"touch result.txt"}`。
+- `GET /api/attempts/{attemptId}/command-submissions/latest?paperQuestionId={id}`：恢复答卷时查询最近状态。
+- `GET /api/command-submissions/{submissionId}`：提交人或所属考试教师/管理员查询摘要。
+- `GET /api/command-submissions/{submissionId}/cases`：教师/管理员查看详情，学生不可访问隐藏验证输出。
+
+命令题需先配置测试点才可组卷。每测试点在独立临时目录依次执行初始化脚本、学生命令、教师验证脚本；学生命令退出码和验证脚本输出共同决定通过状态。输出统一换行符并忽略首尾空白，内部空格严格比较。按权重评分并异步回写答卷；学生只得到状态、通过数和分数。运行容器支持 Linux Bash / Linux PowerShell 7，不是 VM 级隔离，也不是 Windows Server 原生环境。存量数据库升级请备份后执行 `V1_0_7__command_auto_evaluation.sql`。
