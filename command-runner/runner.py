@@ -60,7 +60,7 @@ def cleanup_uid(uid):
   except (FileNotFoundError,PermissionError,ProcessLookupError,ValueError):pass
 def evaluate(d):
  shell,timeout=validate(d);os.makedirs(ROOT,exist_ok=True);work=tempfile.mkdtemp(prefix="job-",dir=ROOT);uid=random.SystemRandom().randint(100000,2000000000) if os.geteuid()==0 else os.getuid()
- if os.geteuid()==0:os.chown(work,uid,uid)
+ if os.geteuid()==0:os.chmod(work,0o1777)
  elapsed=0
  result={"phase":"","setupExitCode":0,"commandExitCode":-1,"validationExitCode":-1,"commandOutput":"","commandStderr":"","validationOutput":"","validationStderr":"","timedOut":False,"errorMessage":None,"elapsedMs":0}
  try:
@@ -75,7 +75,7 @@ def evaluate(d):
  finally:
   cleanup_uid(uid)
   try:
-   if os.geteuid()==0:os.chown(work,0,0)
+   if os.geteuid()==0:os.chmod(work,0o700)
    shutil.rmtree(work,ignore_errors=True)
   except OSError:pass
 class Handler(BaseHTTPRequestHandler):
