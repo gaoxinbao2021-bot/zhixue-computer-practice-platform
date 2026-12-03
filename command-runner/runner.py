@@ -16,8 +16,11 @@ def validate(d):
 def network_guard():
  subprocess.run(["iptables","-I","OUTPUT","1","-m","owner","!","--uid-owner","0","-j","REJECT"],check=True)
  subprocess.run(["ip6tables","-I","OUTPUT","1","-m","owner","!","--uid-owner","0","-j","REJECT"],check=True)
-def child_setup(uid):
- resource.setrlimit(resource.RLIMIT_CPU,(15,15));resource.setrlimit(resource.RLIMIT_FSIZE,(2*1024*1024,2*1024*1024));resource.setrlimit(resource.RLIMIT_NOFILE,(32,32))
+def child_setup(uid,shell):
+ resource.setrlimit(resource.RLIMIT_CPU,(15,15));resource.setrlimit(resource.RLIMIT_FSIZE,(2*1024*1024,2*1024*1024))
+ # PowerShell's .NET runtime needs more descriptors than a minimal Bash process.
+ nofile_limit=256 if shell=="POWERSHELL" else 32
+ resource.setrlimit(resource.RLIMIT_NOFILE,(nofile_limit,nofile_limit))
  if os.geteuid()==0:
   # The production runner uses a unique UID per job, so NPROC is scoped to that job.
   # CI/unit tests run unprivileged under a shared runner UID; container pids_limit remains the outer guard there.
@@ -32,7 +35,7 @@ def stage(shell,script,cwd,uid,timeout):
  else:cmd=["/usr/bin/pwsh","-NoLogo","-NoProfile","-NonInteractive","-Command","-"];source="$ErrorActionPreference='Stop'\n$PSNativeCommandUseErrorActionPreference=$true\n"+script
  env={"PATH":"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","HOME":cwd,"TMPDIR":cwd,"LANG":"C.UTF-8","LC_ALL":"C.UTF-8"};started=time.monotonic()
  with tempfile.TemporaryFile() as out,tempfile.TemporaryFile() as err:
-  p=subprocess.Popen(cmd,cwd=cwd,env=env,stdin=subprocess.PIPE,stdout=out,stderr=err,close_fds=True,start_new_session=True,preexec_fn=lambda:child_setup(uid))
+  p=subprocess.Popen(cmd,cwd=cwd,env=env,stdin=subprocess.PIPE,stdout=out,stderr=err,close_fds=True,start_new_session=True,preexec_fn=lambda:child_setup(uid,shell))
   try:p.communicate(input=source.encode(),timeout=max(.2,timeout));timed=False
   except subprocess.TimeoutExpired:
    timed=True
