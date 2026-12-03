@@ -869,7 +869,7 @@ onMounted(()=>{if(token.value)loadMe()})
               <el-form label-position="top"><el-row :gutter="12">
                 <el-col :span="8"><el-form-item label="命令环境"><el-select v-model="item.shell"><el-option label="Linux Bash" value="BASH"/><el-option label="PowerShell 7" value="POWERSHELL"/></el-select></el-form-item></el-col>
                 <el-col :span="8"><el-form-item label="学生命令期望退出码"><el-input-number v-model="item.expectedExitCode" :min="0" :max="255"/></el-form-item></el-col>
-                <el-col :span="8"><el-form-item label="时限（秒）"><el-input-number v-model="item.timeoutSeconds" :min="1" :max="15"/></el-form-item></el-col></el-row>
+                <el-col :span="8"><el-form-item label="每阶段时限（秒）"><el-input-number v-model="item.timeoutSeconds" :min="1" :max="15"/></el-form-item></el-col></el-row>
                 <el-form-item label="初始化脚本（每测试点独立目录）"><el-input v-model="item.setupScript" type="textarea" :rows="3"/></el-form-item>
                 <el-form-item label="教师验证脚本（检查文件/状态并输出结果）"><el-input v-model="item.validationScript" type="textarea" :rows="3"/></el-form-item>
                 <el-form-item label="验证脚本期望输出"><el-input v-model="item.expectedOutput" type="textarea" :rows="2"/></el-form-item></el-form>

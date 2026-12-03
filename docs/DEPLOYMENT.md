@@ -99,6 +99,6 @@ Spring Boot 上传限制为单文件 5MB、单请求 6MB。管理员可通过用
 ## 命令行运行节点（V1.0 D4）
 Compose 启动独立 `command-runner` 容器，通过内部网络只向后端提供 Bash / PowerShell 7 服务。设置独立随机长令牌 `COMMAND_RUNNER_TOKEN`，不可复用 JWT 或 MySQL Lab 密钥。令牌仅存在于后端和运行容器环境变量中，不下发浏览器。
 
-运行容器不发布端口、不挂载宿主机目录/Docker Socket，根文件系统只读。学生脚本以随机非特权 UID 在每测试点独立临时目录运行，出站网络流量被规则阻断，限制 CPU 时间、文件大小、文件描述符、进程数及容器 CPU/内存/PID；结束后清理残留进程和目录。容器并非 VM 级隔离，学校需做真实环境安全评估、攻防和压力测试。
+运行容器不发布端口、不挂载宿主机目录/Docker Socket，根文件系统只读。学生脚本以随机非特权 UID 在每测试点独立临时目录运行，出站网络流量被规则阻断，每段脚本最多运行 1–15 秒（单测试点三阶段合计最长 45 秒），并限制 CPU 时间、文件大小、文件描述符、进程数及容器 CPU/内存/PID；结束后清理残留进程和目录。容器并非 VM 级隔离，学校需做真实环境安全评估、攻防和压力测试。
 
 只支持 Linux Bash / Linux PowerShell 7。它不是 Windows Server，Windows 专有服务、角色、注册表或 Windows PowerShell 5.1 模块不能自动评测。存量数据库先备份，再执行 `V1_0_7__command_auto_evaluation.sql`。

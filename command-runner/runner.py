@@ -54,14 +54,14 @@ def cleanup_uid(uid):
 def evaluate(d):
  shell,timeout=validate(d);os.makedirs(ROOT,exist_ok=True);work=tempfile.mkdtemp(prefix="job-",dir=ROOT);uid=random.SystemRandom().randint(100000,2000000000) if os.geteuid()==0 else os.getuid()
  if os.geteuid()==0:os.chown(work,uid,uid);os.chmod(work,0o700)
- deadline=time.monotonic()+timeout;elapsed=0
+ elapsed=0
  result={"phase":"","setupExitCode":0,"commandExitCode":-1,"validationExitCode":-1,"commandOutput":"","commandStderr":"","validationOutput":"","validationStderr":"","timedOut":False,"errorMessage":None,"elapsedMs":0}
  try:
-  setup=stage(shell,d.get("setupScript",""),work,uid,deadline-time.monotonic());elapsed+=setup["ms"];result["setupExitCode"]=setup["exit"]
+  setup=stage(shell,d.get("setupScript",""),work,uid,timeout);elapsed+=setup["ms"];result["setupExitCode"]=setup["exit"]
   if setup["timeout"] or setup["exit"]!=0:result.update(phase="setup",timedOut=setup["timeout"],errorMessage="setup failed or timed out",elapsedMs=elapsed);return result
-  run=stage(shell,d["commandScript"],work,uid,deadline-time.monotonic());elapsed+=run["ms"];result.update(commandExitCode=run["exit"],commandOutput=run["out"],commandStderr=run["err"])
+  run=stage(shell,d["commandScript"],work,uid,timeout);elapsed+=run["ms"];result.update(commandExitCode=run["exit"],commandOutput=run["out"],commandStderr=run["err"])
   if run["timeout"]:result.update(phase="command",timedOut=True,errorMessage="command timed out",elapsedMs=elapsed);return result
-  check=stage(shell,d["validationScript"],work,uid,deadline-time.monotonic());elapsed+=check["ms"];result.update(validationExitCode=check["exit"],validationOutput=check["out"],validationStderr=check["err"],timedOut=check["timeout"],elapsedMs=elapsed)
+  check=stage(shell,d["validationScript"],work,uid,timeout);elapsed+=check["ms"];result.update(validationExitCode=check["exit"],validationOutput=check["out"],validationStderr=check["err"],timedOut=check["timeout"],elapsedMs=elapsed)
   if check["timeout"]:result.update(phase="validation",errorMessage="validation timed out")
   return result
  except Exception as exc:result.update(phase=result["phase"] or "runner",errorMessage="runner error: "+type(exc).__name__,elapsedMs=elapsed);return result

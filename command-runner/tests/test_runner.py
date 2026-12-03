@@ -14,5 +14,5 @@ class RunnerTests(unittest.TestCase):
   with self.assertRaises(runner.RequestError):runner.validate({"shell":"BASH","setupScript":"","commandScript":"x"*(runner.MAX_SCRIPT+1),"validationScript":"x","timeoutSeconds":3})
  @unittest.skipUnless(shutil.which("pwsh"),"PowerShell not installed in CI runner")
  def test_powershell_file_result(self):
-  r=runner.evaluate({"shell":"POWERSHELL","setupScript":"Set-Content x.txt seed","commandScript":"Add-Content x.txt done","validationScript":"Get-Content -Raw x.txt","timeoutSeconds":8});self.assertEqual(r["validationExitCode"],0);self.assertIn("done",r["validationOutput"])
+  r=runner.evaluate({"shell":"POWERSHELL","setupScript":"Set-Content x.txt seed","commandScript":"Add-Content x.txt done","validationScript":"Get-Content -Raw x.txt","timeoutSeconds":15});self.assertEqual(r["validationExitCode"],0,f"runner result: {r}");self.assertIn("done",r["validationOutput"])
 if __name__=="__main__":unittest.main()

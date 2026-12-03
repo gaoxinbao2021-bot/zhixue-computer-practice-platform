@@ -102,4 +102,4 @@ SQL 测试点由初始化脚本、验证 SELECT/WITH 查询、期望结果 JSON�
 - `GET /api/command-submissions/{submissionId}`：提交人或所属考试教师/管理员查询摘要。
 - `GET /api/command-submissions/{submissionId}/cases`：教师/管理员查看详情，学生不可访问隐藏验证输出。
 
-命令题需先配置测试点才可组卷。每测试点在独立临时目录依次执行初始化脚本、学生命令、教师验证脚本；学生命令退出码和验证脚本输出共同决定通过状态。输出统一换行符并忽略首尾空白，内部空格严格比较。按权重评分并异步回写答卷；学生只得到状态、通过数和分数。运行容器支持 Linux Bash / Linux PowerShell 7，不是 VM 级隔离，也不是 Windows Server 原生环境。存量数据库升级请备份后执行 `V1_0_7__command_auto_evaluation.sql`。
+命令题需先配置测试点才可组卷。每测试点在独立临时目录依次执行初始化脚本、学生命令、教师验证脚本；三段分别最多执行配置的 1–15 秒，单测试点总执行时间最多 45 秒。学生命令退出码和验证脚本输出共同决定通过状态。输出统一换行符并忽略首尾空白，内部空格严格比较。按权重评分并异步回写答卷；学生只得到状态、通过数和分数。运行容器支持 Linux Bash / Linux PowerShell 7，不是 VM 级隔离，也不是 Windows Server 原生环境。存量数据库升级请备份后执行 `V1_0_7__command_auto_evaluation.sql`。
