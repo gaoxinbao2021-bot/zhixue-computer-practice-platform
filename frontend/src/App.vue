@@ -19,6 +19,7 @@ type ProgramSubmissionView = { submissionId:number; status:string; language:stri
 type SqlSubmissionView = { submissionId:number; status:string; score:number; maxScore:number; passedCases:number; totalCases:number; createdAt:string; updatedAt:string }
 type MysqlLabEnvironment = { id:number; dataset:string; status:string; createdAt:string; lastActiveAt:string }
 type MysqlLabResult = { statementType:string; columns:string[]; rows:Record<string,unknown>[]; affectedRows?:number; elapsedMs:number; truncated:boolean }
+type PracticeTask = { id:number; courseId:number; courseName:string; title:string; description:string; objectives?:string; rubricText?:string; totalScore:number; processMaxScore:number; dueAt?:string; status:string; classIds:number[]; submissionStatus?:string; score?:number; teacherComment?:string }
 
 const token = ref(sessionStorage.getItem('zhixue_token') || '')
 const user = ref<User | null>(null)
@@ -63,6 +64,15 @@ const lastResult = ref<any>(null)
 const analysis = ref<any>(null)
 const users = ref<any[]>([])
 const auditLogs = ref<any[]>([])
+const practiceTasks = ref<PracticeTask[]>([])
+const selectedPracticeTask = ref<PracticeTask | null>(null)
+const practiceSubmissions = ref<any[]>([])
+const selectedPracticeWork = ref<any>(null)
+const practiceProgress = ref<any[]>([])
+const taskForm = reactive({courseId:0,title:'MySQL 数据库综合实训',description:'完成指定数据库设计与编程任务，并提交 SQL 脚本、运行结果和说明。',objectives:'掌握需求分析、表结构设计、SQL 编程与调试。',rubricText:'过程评价：计划完整、操作规范、调试有记录、能解释问题。成果评价：功能正确、结果完整、代码规范。',totalScore:100,processMaxScore:40,dueAt:'',classIds:[] as number[]})
+const taskProgressForm = reactive({stage:'PRACTICE',content:'',evidenceReference:''})
+const taskSubmitForm = reactive({workContent:'',reflection:''})
+const taskGradeForm = reactive({processScore:0,resultScore:0,teacherComment:''})
 const passwordDialogVisible = ref(false)
 const forcePasswordChange = ref(false)
 const passwordForm = reactive({ oldPassword:'', newPassword:'', confirmPassword:'' })
@@ -104,7 +114,7 @@ const isAdmin = computed(() => user.value?.role === 'ADMIN')
 const isStudent = computed(() => user.value?.role === 'STUDENT')
 const currentMenuLabel = computed(() => ({
   overview:'工作台', courses:'课程管理', questions:'综合题库', tags:'标签管理',
-  papers:'手动组卷', exams:'考试管理', take:'参加考试', grading:'阅卷中心', users:'用户管理', audit:'操作审计', 'online-ide':'在线编程 IDE', 'mysql-lab':'MySQL 数据库实训'
+  papers:'手动组卷', exams:'考试管理', take:'参加考试', grading:'阅卷中心', users:'用户管理', audit:'操作审计', 'online-ide':'在线编程 IDE', 'mysql-lab':'MySQL 数据库实训', practice:'实训任务'
 }[activeMenu.value] || '工作台'))
 
 function errorText(error:any) {
@@ -663,6 +673,56 @@ async function refreshCodeResult(continuePolling=false){
     ideRunning.value=pending
   }catch(e){ideStatus.value=errorText(e);ideRunning.value=false;if(continuePolling)notifyError(e)}
 }
+async function loadPracticeTasks(){
+  try{const path=isStudent.value?'/practice-tasks/assigned':'/practice-tasks/manage';const {data}=await api.get(path);practiceTasks.value=data || []}
+  catch(e){notifyError(e)}
+}
+function taskStageLabel(stage:string){return ({PLAN:'计划',PRACTICE:'实操',DEBUG:'调试',REFLECTION:'反思',OTHER:'其他'} as Record<string,string>)[stage] || stage}
+async function createPracticeTask(){
+  try{if(!taskForm.courseId)throw new Error('请选择所属课程');if(taskForm.processMaxScore>taskForm.totalScore)throw new Error('过程分上限不能超过任务总分')
+    await api.post('/practice-tasks',{...taskForm,dueAt:taskForm.dueAt || null,classIds:taskForm.classIds})
+    ElMessage.success('实训任务草稿已创建');taskForm.title='';await loadPracticeTasks()
+  }catch(e){notifyError(e)}
+}
+async function publishPracticeTask(task:PracticeTask){try{await api.post(\`/practice-tasks/\${task.id}/publish\`);ElMessage.success('任务已发布');await loadPracticeTasks()}catch(e){notifyError(e)}}
+async function closePracticeTask(task:PracticeTask){try{await api.post(\`/practice-tasks/\${task.id}/close\`);ElMessage.success('任务已关闭');await loadPracticeTasks()}catch(e){notifyError(e)}}
+async function openStudentPracticeTask(task:PracticeTask){
+  try{const {data}=await api.get(\`/practice-tasks/\${task.id}/my-work\`);selectedPracticeTask.value=data.task;practiceProgress.value=data.progress || []
+    selectedPracticeWork.value=data.submission;taskSubmitForm.workContent=data.submission?.workContent || '';taskSubmitForm.reflection=data.submission?.reflection || ''
+  }catch(e){notifyError(e)}
+}
+async function addPracticeProgress(){
+  if(!selectedPracticeTask.value)return
+  try{await api.post(\`/practice-tasks/\${selectedPracticeTask.value.id}/progress\`,taskProgressForm);taskProgressForm.content='';taskProgressForm.evidenceReference=''
+    await openStudentPracticeTask(selectedPracticeTask.value);ElMessage.success('学习过程记录已保存')
+  }catch(e){notifyError(e)}
+}
+async function submitPracticeWork(){
+  if(!selectedPracticeTask.value)return
+  try{await api.post(\`/practice-tasks/\${selectedPracticeTask.value.id}/submit\`,taskSubmitForm);await openStudentPracticeTask(selectedPracticeTask.value);await loadPracticeTasks();ElMessage.success('实训成果已提交，等待教师评价')}
+  catch(e){notifyError(e)}
+}
+async function openPracticeSubmissions(task:PracticeTask){
+  selectedPracticeTask.value=task;selectedPracticeWork.value=null
+  try{const {data}=await api.get(\`/practice-tasks/\${task.id}/submissions\`);practiceSubmissions.value=data || []}catch(e){notifyError(e)}
+}
+async function openPracticeReview(row:any){
+  try{const {data}=await api.get(\`/practice-tasks/submissions/\${row.id}/review\`);selectedPracticeWork.value=data;practiceProgress.value=data.progress || []
+    taskGradeForm.processScore=data.submission.processScore || 0;taskGradeForm.resultScore=data.submission.resultScore || 0;taskGradeForm.teacherComment=data.submission.teacherComment || ''
+  }catch(e){notifyError(e)}
+}
+async function gradePracticeWork(){
+  if(!selectedPracticeWork.value)return
+  try{await api.post(\`/practice-tasks/submissions/\${selectedPracticeWork.value.submission.id}/grade\`,taskGradeForm);ElMessage.success('过程与成果评价已保存');await loadPracticeTasks()
+    if(selectedPracticeTask.value)await openPracticeSubmissions(selectedPracticeTask.value);selectedPracticeWork.value=null
+  }catch(e){notifyError(e)}
+}
+async function returnPracticeWork(){
+  if(!selectedPracticeWork.value)return
+  try{await api.post(\`/practice-tasks/submissions/\${selectedPracticeWork.value.submission.id}/return\`,{teacherComment:taskGradeForm.teacherComment});ElMessage.success('已退回学生修改');await loadPracticeTasks()
+    if(selectedPracticeTask.value)await openPracticeSubmissions(selectedPracticeTask.value);selectedPracticeWork.value=null
+  }catch(e){notifyError(e)}
+}
 async function onMenu(key:string){
   activeMenu.value=key
   if(key==='courses')loadCourses()
@@ -671,6 +731,7 @@ async function onMenu(key:string){
   if(key==='questions'){loadCourses();loadTags();loadQuestions()}
   if(key==='papers'){loadCourses();loadQuestions();loadPapers()}
   if(key==='exams'){loadPapers();loadManagedExams()}
+  if(key==='practice'){loadCourses();loadClasses();void loadPracticeTasks();selectedPracticeTask.value=null;selectedPracticeWork.value=null}
   if(key==='take')loadAvailableExams()
   if(key==='users'){loadUsers();loadClasses()}
   if(key==='audit')loadAudit()
@@ -714,6 +775,7 @@ onMounted(()=>{if(token.value)loadMe()})
           <el-menu-item index="tags"><el-icon><PriceTag/></el-icon><span>标签管理</span></el-menu-item>
           <el-menu-item index="papers"><el-icon><Files/></el-icon><span>手动组卷</span></el-menu-item>
           <el-menu-item index="exams"><el-icon><Calendar/></el-icon><span>考试管理</span></el-menu-item>
+          <el-menu-item index="practice"><el-icon><Notebook/></el-icon><span>实训任务</span></el-menu-item>
           <el-menu-item index="grading"><el-icon><EditPen/></el-icon><span>阅卷中心</span></el-menu-item>
           <el-menu-item index="online-ide"><el-icon><Monitor/></el-icon><span>在线编程 IDE</span></el-menu-item>
           <el-menu-item index="mysql-lab"><el-icon><Coin/></el-icon><span>MySQL 数据库实训</span></el-menu-item>
@@ -722,6 +784,7 @@ onMounted(()=>{if(token.value)loadMe()})
 </template>
         <template v-if="isStudent">
           <div class="side-caption">学生学习</div>
+          <el-menu-item index="practice"><el-icon><Notebook/></el-icon><span>实训任务</span></el-menu-item>
           <el-menu-item index="take"><el-icon><Notebook/></el-icon><span>参加考试</span></el-menu-item>
           <el-menu-item index="online-ide"><el-icon><Monitor/></el-icon><span>在线编程 IDE</span></el-menu-item>
           <el-menu-item index="mysql-lab"><el-icon><Coin/></el-icon><span>MySQL 数据库实训</span></el-menu-item>
@@ -885,6 +948,89 @@ onMounted(()=>{if(token.value)loadMe()})
           <el-card shadow="never" class="form-card"><template #header><b>试卷基本信息</b></template><el-form inline><el-form-item label="试卷名称"><el-input v-model="paperForm.title"/></el-form-item><el-form-item label="所属课程"><el-select v-model="paperForm.courseId"><el-option v-for="c in courses" :key="c.id" :label="c.name" :value="c.id"/></el-select></el-form-item><el-form-item label="说明"><el-input v-model="paperForm.description"/></el-form-item></el-form></el-card>
           <el-card shadow="never"><template #header><div class="card-header"><b>从题库选择题目</b><el-button @click="loadQuestions">刷新题库</el-button></div></template><el-table :data="questions" @selection-change="onPaperSelectionChange"><el-table-column type="selection" width="50"/><el-table-column prop="id" label="ID" width="80"/><el-table-column prop="title" label="题目" min-width="250"/><el-table-column prop="type" label="题型"><template #default="s">{{questionTypeLabel(s.row.type)}}</template></el-table-column><el-table-column prop="defaultScore" label="默认分值"/></el-table><div class="paper-footer"><span>已选择 {{paperForm.questionIds.length}} 道题</span><el-button type="primary" @click="createPaper">生成试卷并保存</el-button></div></el-card>
           <el-card shadow="never"><template #header><b>已建试卷</b></template><el-table :data="papers"><el-table-column prop="id" label="ID" width="80"/><el-table-column prop="title" label="试卷名称"/><el-table-column prop="totalScore" label="总分"/><el-table-column prop="status" label="状态"/></el-table></el-card>
+        </section>
+
+
+        <section v-else-if="activeMenu==='practice'">
+          <div class="page-heading"><div><h1>实训任务中心</h1><p>以真实任务驱动学习，保留计划、实操、调试和反思记录，形成过程与成果评价闭环。</p></div><el-button @click="loadPracticeTasks">刷新任务</el-button></div>
+          <template v-if="isTeacher">
+            <el-card shadow="never" class="form-card"><template #header><b>创建实训任务</b></template>
+              <el-form label-position="top">
+                <el-row :gutter="14">
+                  <el-col :span="8"><el-form-item label="所属课程"><el-select v-model="taskForm.courseId" placeholder="选择课程"><el-option v-for="c in courses" :key="c.id" :label="c.name" :value="c.id"/></el-select></el-form-item></el-col>
+                  <el-col :span="10"><el-form-item label="任务名称"><el-input v-model="taskForm.title" maxlength="200"/></el-form-item></el-col>
+                  <el-col :span="6"><el-form-item label="截止时间"><el-date-picker v-model="taskForm.dueAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" clearable/></el-form-item></el-col>
+                </el-row>
+                <el-form-item label="任务说明"><el-input v-model="taskForm.description" type="textarea" :rows="3" maxlength="12000"/></el-form-item>
+                <el-form-item label="学习目标"><el-input v-model="taskForm.objectives" type="textarea" :rows="2" maxlength="6000"/></el-form-item>
+                <el-form-item label="评价标准"><el-input v-model="taskForm.rubricText" type="textarea" :rows="2" maxlength="6000"/></el-form-item>
+                <el-row :gutter="14">
+                  <el-col :span="6"><el-form-item label="总分"><el-input-number v-model="taskForm.totalScore" :min="1" :max="1000"/></el-form-item></el-col>
+                  <el-col :span="6"><el-form-item label="过程分上限"><el-input-number v-model="taskForm.processMaxScore" :min="0" :max="taskForm.totalScore"/></el-form-item></el-col>
+                  <el-col :span="12"><el-form-item label="布置班级"><el-select v-model="taskForm.classIds" multiple collapse-tags placeholder="未选时教师分配给本人管理班级"><el-option v-for="c in classes" :key="c.id" :label="c.className" :value="c.id"/></el-select></el-form-item></el-col>
+                </el-row>
+                <el-button type="primary" @click="createPracticeTask">保存为草稿</el-button>
+              </el-form>
+            </el-card>
+            <el-card shadow="never"><template #header><b>任务列表</b></template>
+              <el-table :data="practiceTasks" stripe>
+                <el-table-column prop="title" label="任务名称" min-width="180"/><el-table-column prop="courseName" label="课程" width="150"/>
+                <el-table-column prop="dueAt" label="截止时间" min-width="160"/><el-table-column prop="status" label="状态" width="100"/>
+                <el-table-column label="班级范围" min-width="130"><template #default="s">{{s.row.classIds.length?s.row.classIds.length+' 个班级':'全校范围'}}</template></el-table-column>
+                <el-table-column label="操作" width="220"><template #default="s"><el-button v-if="s.row.status==='DRAFT'" size="small" type="success" @click="publishPracticeTask(s.row)">发布</el-button><el-button v-if="s.row.status==='PUBLISHED'" size="small" type="warning" @click="closePracticeTask(s.row)">关闭</el-button><el-button size="small" @click="openPracticeSubmissions(s.row)">查看提交</el-button></template></el-table-column>
+              </el-table>
+            </el-card>
+            <el-card v-if="selectedPracticeTask" shadow="never" class="form-card"><template #header><b>{{selectedPracticeTask.title}} · 学生提交</b></template>
+              <el-table :data="practiceSubmissions" stripe>
+                <el-table-column prop="studentName" label="学生" width="140"/><el-table-column prop="status" label="状态" width="110"/>
+                <el-table-column prop="submittedAt" label="提交时间" min-width="170"/><el-table-column prop="score" label="总分" width="80"/>
+                <el-table-column label="操作" width="100"><template #default="s"><el-button size="small" @click="openPracticeReview(s.row)">查看过程</el-button></template></el-table-column>
+              </el-table>
+            </el-card>
+            <el-card v-if="selectedPracticeWork" shadow="never" class="form-card"><template #header><b>{{selectedPracticeWork.submission.studentName}} · 过程与成果评价</b></template>
+              <div class="section-title">学习过程记录（按时间排序）</div>
+              <el-timeline><el-timeline-item v-for="item in selectedPracticeWork.progress" :key="item.id" :timestamp="item.createdAt"><b>{{taskStageLabel(item.stage)}}</b><p>{{item.content}}</p><small v-if="item.evidenceReference" class="muted">佐证材料：{{item.evidenceReference}}</small></el-timeline-item></el-timeline>
+              <el-divider/><b>学生提交成果</b><pre class="practice-work">{{selectedPracticeWork.submission.workContent}}</pre>
+              <div class="muted">学生反思：{{selectedPracticeWork.submission.reflection || '未填写'}}</div>
+              <el-row :gutter="16" class="task-score-row">
+                <el-col :span="8"><el-form-item label="过程分"><el-input-number v-model="taskGradeForm.processScore" :min="0" :max="selectedPracticeTask.processMaxScore"/></el-form-item></el-col>
+                <el-col :span="8"><el-form-item label="成果分"><el-input-number v-model="taskGradeForm.resultScore" :min="0" :max="selectedPracticeTask.totalScore-selectedPracticeTask.processMaxScore"/></el-form-item></el-col>
+                <el-col :span="8"><el-form-item label="总分上限">{{selectedPracticeTask.totalScore}} 分</el-form-item></el-col>
+              </el-row>
+              <el-form-item label="教师评语"><el-input v-model="taskGradeForm.teacherComment" type="textarea" :rows="3" maxlength="3000"/></el-form-item>
+              <el-button type="primary" @click="gradePracticeWork">完成评价</el-button><el-button type="warning" @click="returnPracticeWork">退回修改</el-button><el-button @click="selectedPracticeWork=null">关闭</el-button>
+            </el-card>
+          </template>
+          <template v-else>
+            <el-card shadow="never"><template #header><b>分配给我的实训任务</b></template>
+              <el-table :data="practiceTasks" stripe>
+                <el-table-column prop="title" label="任务名称" min-width="200"/><el-table-column prop="courseName" label="课程" width="150"/>
+                <el-table-column prop="dueAt" label="截止时间" min-width="170"/><el-table-column prop="submissionStatus" label="我的状态" width="120"/>
+                <el-table-column prop="score" label="成绩" width="80"/><el-table-column label="操作" width="120"><template #default="s"><el-button type="primary" size="small" @click="openStudentPracticeTask(s.row)">进入任务</el-button></template></el-table-column>
+              </el-table>
+              <el-empty v-if="!practiceTasks.length" description="当前没有待完成的实训任务"/>
+            </el-card>
+            <el-card v-if="selectedPracticeTask" shadow="never" class="form-card"><template #header><b>{{selectedPracticeTask.title}}</b></template>
+              <p>{{selectedPracticeTask.description}}</p><p><b>学习目标：</b>{{selectedPracticeTask.objectives || '按任务要求完成实践'}}</p>
+              <p><b>评价标准：</b>{{selectedPracticeTask.rubricText || '教师根据过程表现和成果质量综合评价'}}</p>
+              <el-alert v-if="selectedPracticeWork?.status==='RETURNED'" type="warning" :closable="false" title="教师已退回，请根据评语完善后重新提交"><template #default>{{selectedPracticeWork.teacherComment}}</template></el-alert>
+              <el-alert v-if="selectedPracticeWork?.status==='GRADED'" type="success" :closable="false" title="教师已完成评价"><template #default>过程分 {{selectedPracticeWork.processScore}} · 成果分 {{selectedPracticeWork.resultScore}} · 总分 {{selectedPracticeWork.score}} / {{selectedPracticeTask.totalScore}}。{{selectedPracticeWork.teacherComment || ''}}</template></el-alert>
+              <el-divider/><div class="section-title">我的学习过程</div>
+              <el-timeline><el-timeline-item v-for="item in practiceProgress" :key="item.id" :timestamp="item.createdAt"><b>{{taskStageLabel(item.stage)}}</b><p>{{item.content}}</p><small v-if="item.evidenceReference" class="muted">佐证材料：{{item.evidenceReference}}</small></el-timeline-item></el-timeline>
+              <el-form v-if="selectedPracticeTask.status==='PUBLISHED' && ['DRAFT','RETURNED',undefined].includes(selectedPracticeWork?.status)" label-position="top" class="form-card">
+                <el-form-item label="记录阶段"><el-select v-model="taskProgressForm.stage"><el-option label="计划" value="PLAN"/><el-option label="实操" value="PRACTICE"/><el-option label="调试" value="DEBUG"/><el-option label="反思" value="REFLECTION"/><el-option label="其他" value="OTHER"/></el-select></el-form-item>
+                <el-form-item label="过程记录"><el-input v-model="taskProgressForm.content" type="textarea" :rows="3" maxlength="2000" placeholder="记录你做了什么、遇到了什么问题、如何解决"/></el-form-item>
+                <el-form-item label="佐证材料说明（选填）"><el-input v-model="taskProgressForm.evidenceReference" maxlength="500" placeholder="可填写截图文件名、实验结果位置或参考链接"/></el-form-item>
+                <el-button type="primary" @click="addPracticeProgress">保存过程记录</el-button>
+              </el-form>
+              <el-divider/>
+              <el-form v-if="selectedPracticeTask.status==='PUBLISHED' && ['DRAFT','RETURNED',undefined].includes(selectedPracticeWork?.status)" label-position="top">
+                <el-form-item label="实训成果"><el-input v-model="taskSubmitForm.workContent" type="textarea" :rows="8" maxlength="50000" placeholder="提交 SQL、程序、命令、配置说明或实践结果。请勿填写账号密码等敏感信息。"/></el-form-item>
+                <el-form-item label="学习反思"><el-input v-model="taskSubmitForm.reflection" type="textarea" :rows="3" maxlength="5000"/></el-form-item>
+                <el-button type="success" @click="submitPracticeWork">提交实训成果</el-button>
+              </el-form>
+            </el-card>
+          </template>
         </section>
 
         <section v-else-if="activeMenu==='exams'">

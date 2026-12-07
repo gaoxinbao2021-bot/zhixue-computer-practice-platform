@@ -113,3 +113,19 @@ SQL 测试点由初始化脚本、验证 SELECT/WITH 查询、期望结果 JSON�
 - PROGRAM/SQL/COMMAND 提交表增加 lease_owner、lease_until、evaluation_attempts、last_error；多个后端实例通过原子领取租约、执行续租和过期恢复实现接管。暂时性 SQL/命令执行节点错误最多重试3次。
 
 存量数据库备份后执行 `V1_0_8__evaluation_queue_leases.sql`。
+ 
+## V1.0 D6 教学实训任务与过程性评价
+- GET /api/practice-tasks/manage：教师查看本人创建的任务，管理员查看全校任务。
+- POST /api/practice-tasks：创建任务草稿；字段包括 courseId、title、description、objectives、rubricText、totalScore、processMaxScore、dueAt 和 classIds。
+- PUT /api/practice-tasks/{taskId}：修改草稿任务；发布后不可修改任务定义。
+- POST /api/practice-tasks/{taskId}/publish、POST /api/practice-tasks/{taskId}/close：发布或关闭任务。
+- GET /api/practice-tasks/assigned：学生查看分配给本人班级的已发布任务。
+- GET /api/practice-tasks/{taskId}/my-work：学生读取任务说明、自己的提交状态与过程记录。
+- POST /api/practice-tasks/{taskId}/progress：追加 PLAN / PRACTICE / DEBUG / REFLECTION / OTHER 阶段记录；内容最长 2000 字，记录追加后不可修改。
+- POST /api/practice-tasks/{taskId}/submit：提交成果和学习反思；至少有一条过程记录才允许提交。
+- GET /api/practice-tasks/{taskId}/submissions：任务创建教师/管理员查看提交。
+- GET /api/practice-tasks/submissions/{submissionId}/review：查看学生成果和按时间排序的完整过程记录。
+- POST /api/practice-tasks/submissions/{submissionId}/grade：提交过程分、成果分与评语；分数不得超过教师预设的两个分项上限。
+- POST /api/practice-tasks/submissions/{submissionId}/return：退回成果，学生修改后可再次提交。
+
+权限与规则：教师只能布置给本人管理的班级、查看自己创建任务的学生提交；学生只能访问本人班级已发布的任务与自己的记录。过程日志采用追加式记录；任务截止时间后禁止新增过程日志和提交成果。全校任务范围仅由管理员通过空 classIds 创建。首次部署执行最新 schema.sql；存量数据库先备份后执行 V1_0_9__practice_tasks_and_process_assessment.sql。
