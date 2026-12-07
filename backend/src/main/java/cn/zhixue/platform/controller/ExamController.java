@@ -4,6 +4,7 @@ import cn.zhixue.platform.entity.*;
 import cn.zhixue.platform.mapper.*;
 import cn.zhixue.platform.security.UserPrincipal;
 import cn.zhixue.platform.service.PaperAccessService;
+import cn.zhixue.platform.service.AuditService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -25,9 +26,10 @@ public class ExamController {
  private final ExamClassMapper examClasses;
  private final SchoolClassMapper classes;
  private final PaperAccessService paperAccess;
+ private final AuditService audit;
  public ExamController(ExamMapper exams,ExamPaperMapper papers,ExamAttemptMapper attempts,
-   PaperQuestionMapper items,ExamClassMapper examClasses,SchoolClassMapper classes,PaperAccessService paperAccess){
-  this.exams=exams;this.papers=papers;this.attempts=attempts;this.items=items;this.examClasses=examClasses;this.classes=classes;this.paperAccess=paperAccess;
+   PaperQuestionMapper items,ExamClassMapper examClasses,SchoolClassMapper classes,PaperAccessService paperAccess,AuditService audit){
+  this.exams=exams;this.papers=papers;this.attempts=attempts;this.items=items;this.examClasses=examClasses;this.classes=classes;this.paperAccess=paperAccess;this.audit=audit;
  }
  @PostMapping
  @Transactional
@@ -47,7 +49,9 @@ public class ExamController {
   if(req.classIds()!=null)for(Long classId:req.classIds().stream().distinct().toList()){
    ExamClass scope=new ExamClass();scope.setExamId(e.getId());scope.setClassId(classId);examClasses.insert(scope);
   }
-  paper.setStatus("PUBLISHED");papers.updateById(paper);return e;
+  paper.setStatus("PUBLISHED");papers.updateById(paper);
+  audit.record(user,"EXAM_PUBLISHED","EXAM","EXAM",e.getId(),"发布考试，paperId="+e.getPaperId()+"，classCount="+(req.classIds()==null?0:req.classIds().size()));
+  return e;
  }
  @GetMapping
  @PreAuthorize("hasRole('STUDENT')")

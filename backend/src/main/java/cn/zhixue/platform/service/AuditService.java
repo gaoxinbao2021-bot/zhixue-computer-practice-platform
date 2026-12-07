@@ -5,6 +5,7 @@ import cn.zhixue.platform.mapper.AuditLogMapper;
 import cn.zhixue.platform.security.UserPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import java.time.LocalDateTime;
@@ -12,6 +13,8 @@ import java.time.LocalDateTime;
 @Service
 public class AuditService {
     private final AuditLogMapper mapper;
+    @Value("${app.audit.trust-forwarded-for:false}")
+    private boolean trustForwardedFor;
     public AuditService(AuditLogMapper mapper) { this.mapper = mapper; }
 
     public void record(UserPrincipal actor, String action, String module, String targetType, Long targetId, String detail) {
@@ -30,7 +33,7 @@ public class AuditService {
             ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
             if (attributes != null) {
                 HttpServletRequest request = attributes.getRequest();
-                String forwarded = request.getHeader("X-Forwarded-For");
+                String forwarded = trustForwardedFor ? request.getHeader("X-Forwarded-For") : null;
                 row.setIpAddress(forwarded == null || forwarded.isBlank()
                     ? request.getRemoteAddr() : forwarded.split(",")[0].trim());
                 String agent = request.getHeader("User-Agent");

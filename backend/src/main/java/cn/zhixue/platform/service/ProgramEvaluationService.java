@@ -219,7 +219,7 @@ public class ProgramEvaluationService {
                 .eq(ProgramSubmissionCase::getSubmissionId, submission.getId())
                 .in(ProgramSubmissionCase::getStatus, PENDING_CASE_STATES));
         if (stillPending == 0) finishSubmission(submissions.selectById(submission.getId()));
-        else refreshSubmissionState(submission, "RUNNING");
+        else refreshSubmissionState(submission, "QUEUED");
     }
 
     private void finishSubmission(ProgramSubmission submission) {

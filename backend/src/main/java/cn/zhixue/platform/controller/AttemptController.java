@@ -6,6 +6,7 @@ import cn.zhixue.platform.mapper.*;
 import cn.zhixue.platform.security.UserPrincipal;
 import cn.zhixue.platform.service.ObjectiveAnswerMatcher;
 import cn.zhixue.platform.service.ExamAccessService;
+import cn.zhixue.platform.service.AuditService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -31,11 +32,12 @@ public class AttemptController {
  private final ProgramSubmissionMapper programSubmissions;
  private final SqlSubmissionMapper sqlSubmissions;
  private final CommandSubmissionMapper commandSubmissions;
+ private final AuditService audit;
 
  public AttemptController(ExamMapper exams,ExamAttemptMapper attempts,ExamPaperMapper papers,
-   PaperQuestionMapper paperQuestions,ExamAnswerMapper answers,ExamClassMapper examClasses,ObjectiveAnswerMatcher answerMatcher,ExamAccessService examAccess,ProgramSubmissionMapper programSubmissions,SqlSubmissionMapper sqlSubmissions,CommandSubmissionMapper commandSubmissions){
+   PaperQuestionMapper paperQuestions,ExamAnswerMapper answers,ExamClassMapper examClasses,ObjectiveAnswerMatcher answerMatcher,ExamAccessService examAccess,ProgramSubmissionMapper programSubmissions,SqlSubmissionMapper sqlSubmissions,CommandSubmissionMapper commandSubmissions,AuditService audit){
   this.exams=exams;this.attempts=attempts;this.papers=papers;this.paperQuestions=paperQuestions;
-  this.answers=answers;this.examClasses=examClasses;this.answerMatcher=answerMatcher;this.examAccess=examAccess;this.programSubmissions=programSubmissions;this.sqlSubmissions=sqlSubmissions;this.commandSubmissions=commandSubmissions;
+  this.answers=answers;this.examClasses=examClasses;this.answerMatcher=answerMatcher;this.examAccess=examAccess;this.programSubmissions=programSubmissions;this.sqlSubmissions=sqlSubmissions;this.commandSubmissions=commandSubmissions;this.audit=audit;
  }
 
  @PostMapping("/exams/{examId}/start")
@@ -132,6 +134,7 @@ public class AttemptController {
   }
   attempt.setObjectiveScore(objective);attempt.setFinalScore(objective);attempt.setSubmittedAt(LocalDateTime.now());
   attempt.setStatus(manualPending?"PENDING_REVIEW":"GRADED");attempts.updateById(attempt);
+  audit.record(user,"EXAM_SUBMITTED","EXAM","ATTEMPT",attempt.getId(),"学生交卷，examId="+examId+"，status="+attempt.getStatus());
   return new ScoreView(attempt.getId(),examId,objective,attempt.getStatus(),attempt.getSubmittedAt());
  }
 
@@ -161,6 +164,7 @@ public class AttemptController {
   }
   long remain=answers.selectCount(new LambdaQueryWrapper<ExamAnswer>().eq(ExamAnswer::getAttemptId,attemptId).eq(ExamAnswer::getManualPending,true));
   if(remain==0){attempt.setFinalScore(total);attempt.setStatus("GRADED");attempts.updateById(attempt);}
+  audit.record(user,"MANUAL_GRADING_COMPLETED","GRADING","ATTEMPT",attempt.getId(),"教师完成阅卷，finalScore="+total+"，status="+attempt.getStatus());
   return new ScoreView(attempt.getId(),attempt.getExamId(),total,attempt.getStatus(),attempt.getSubmittedAt());
  }
 
@@ -175,7 +179,9 @@ public class AttemptController {
   long pending=attempts.selectCount(new LambdaQueryWrapper<ExamAttempt>().eq(ExamAttempt::getExamId,examId).eq(ExamAttempt::getStatus,"PENDING_REVIEW"));
   long active=attempts.selectCount(new LambdaQueryWrapper<ExamAttempt>().eq(ExamAttempt::getExamId,examId).eq(ExamAttempt::getStatus,"IN_PROGRESS"));
   if(pending>0||active>0)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"仍有未完成或待人工阅卷答卷");
-  exam.setPublishScores(true);exams.updateById(exam);return exam;
+  exam.setPublishScores(true);exams.updateById(exam);
+  audit.record(user,"EXAM_SCORES_PUBLISHED","GRADING","EXAM",examId,"公布考试成绩");
+  return exam;
  }
 
  @GetMapping("/exams/{examId}/my-result")

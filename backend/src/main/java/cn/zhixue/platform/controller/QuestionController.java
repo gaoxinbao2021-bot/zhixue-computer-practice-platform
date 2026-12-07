@@ -5,6 +5,7 @@ import cn.zhixue.platform.entity.*;
 import cn.zhixue.platform.mapper.*;
 import cn.zhixue.platform.security.UserPrincipal;
 import cn.zhixue.platform.service.CourseAccessService;
+import cn.zhixue.platform.service.AuditService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -22,8 +23,9 @@ public class QuestionController {
  private final QuestionTagMapper relations;
  private final TagMapper tags;
  private final CourseAccessService courseAccess;
- public QuestionController(QuestionMapper questions,QuestionTagMapper relations,TagMapper tags,CourseAccessService courseAccess){
-  this.questions=questions;this.relations=relations;this.tags=tags;this.courseAccess=courseAccess;
+ private final AuditService audit;
+ public QuestionController(QuestionMapper questions,QuestionTagMapper relations,TagMapper tags,CourseAccessService courseAccess,AuditService audit){
+  this.questions=questions;this.relations=relations;this.tags=tags;this.courseAccess=courseAccess;this.audit=audit;
  }
 
  @GetMapping
@@ -61,7 +63,9 @@ public class QuestionController {
  public QuestionView create(@Valid @RequestBody QuestionRequest req,@AuthenticationPrincipal UserPrincipal user){
   courseAccess.requireManageAccess(req.courseId(),user);
   Question q=from(req);q.setCreatedBy(user.getId());q.setStatus("ACTIVE");questions.insert(q);
-  replaceTags(q.getId(),req.tagIds());return view(q);
+  replaceTags(q.getId(),req.tagIds());
+  audit.record(user,"QUESTION_CREATED","QUESTION","QUESTION",q.getId(),"创建题目，type="+q.getType()+"，courseId="+q.getCourseId());
+  return view(q);
  }
 
  @PutMapping("/{id}")
@@ -72,15 +76,19 @@ public class QuestionController {
   ensureOwner(old,user);
   courseAccess.requireManageAccess(req.courseId(),user);
   Question q=from(req);q.setId(id);q.setCreatedBy(old.getCreatedBy());q.setStatus(old.getStatus());questions.updateById(q);
-  replaceTags(id,req.tagIds());return view(q);
+  replaceTags(id,req.tagIds());
+  audit.record(user,"QUESTION_UPDATED","QUESTION","QUESTION",id,"修改题目，type="+q.getType()+"，courseId="+q.getCourseId());
+  return view(q);
  }
 
  @DeleteMapping("/{id}")
+ @Transactional
  @PreAuthorize("hasAnyRole('ADMIN','TEACHER')")
  public void disable(@PathVariable Long id,@AuthenticationPrincipal UserPrincipal user){
   Question q=questions.selectById(id);if(q==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
   ensureOwner(q,user);
   q.setStatus("DISABLED");questions.updateById(q);
+  audit.record(user,"QUESTION_DISABLED","QUESTION","QUESTION",id,"停用题目，type="+q.getType());
  }
 
  private void ensureOwner(Question question,UserPrincipal user){
