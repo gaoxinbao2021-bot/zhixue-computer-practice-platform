@@ -157,55 +157,69 @@ public class ProgramEvaluationService {
     }
 
     /** Called by the scheduler. Each case is polled independently so transient failures can retry. */
+    private final String queueWorkerId = UUID.randomUUID().toString();
+
     public void pollPendingSubmissions() {
-        List<ProgramSubmission> pending = submissions.selectList(new LambdaQueryWrapper<ProgramSubmission>()
-                .in(ProgramSubmission::getStatus, List.of("QUEUED", "RUNNING"))
-                .orderByAsc(ProgramSubmission::getId).last("LIMIT 100"));
-        for (ProgramSubmission submission : pending) {
-            List<ProgramSubmissionCase> cases = submissionCases.selectList(new LambdaQueryWrapper<ProgramSubmissionCase>()
-                    .eq(ProgramSubmissionCase::getSubmissionId, submission.getId())
-                    .in(ProgramSubmissionCase::getStatus, PENDING_CASE_STATES)
-                    .orderByAsc(ProgramSubmissionCase::getSortNo));
-            for (ProgramSubmissionCase run : cases) {
-                try {
-                    Map<String, Object> result = judge0.evaluationResult(run.getJudgeToken());
-                    Integer statusId = statusId(result.get("status"));
-                    if (statusId == null || statusId <= 2) {
-                        run.setStatus("PROCESSING");
-                        run.setUpdatedAt(LocalDateTime.now());
-                        submissionCases.updateById(run);
-                        continue;
-                    }
-                    String stdout = stringValue(result.get("stdout"));
-                    String stderr = clip(stringValue(result.get("stderr")));
-                    String compileOutput = clip(stringValue(result.get("compile_output")));
-                    Integer exitCode = integerValue(result.get("exit_code"));
-                    ExamProgramTestCase expected = testCases.selectById(run.getTestCaseId());
-                    boolean passed = statusId == 3 && (exitCode == null || exitCode == 0)
-                            && (compileOutput == null || compileOutput.isBlank())
-                            && expected != null
-                            && ProgramEvaluationRules.normalizeOutput(stdout)
-                                .equals(ProgramEvaluationRules.normalizeOutput(expected.getExpectedOutput()));
-                    run.setPassed(passed);
-                    run.setStatus(caseStatus(statusId, passed));
-                    run.setActualOutput(clip(stdout));
-                    run.setStderr(stderr);
-                    run.setCompileOutput(compileOutput);
-                    run.setExecutionTime(decimalValue(result.get("time")));
-                    run.setMemoryKb(integerValue(result.get("memory")));
+        for (int i = 0; i < 50; i++) {
+            if (submissions.claimNext(queueWorkerId, 60) == 0) return;
+            ProgramSubmission submission = submissions.findClaimed(queueWorkerId);
+            if (submission == null) return;
+            try {
+                pollClaimedSubmission(submission);
+                submissions.releaseLease(submission.getId(), queueWorkerId);
+            } catch (RuntimeException ex) {
+                submissions.recordQueueError(submission.getId(), queueWorkerId,
+                        "Judge0 polling interrupted; the task will be reclaimed after lease expiry");
+                return;
+            }
+        }
+    }
+
+    private void pollClaimedSubmission(ProgramSubmission submission) {
+        List<ProgramSubmissionCase> cases = submissionCases.selectList(new LambdaQueryWrapper<ProgramSubmissionCase>()
+                .eq(ProgramSubmissionCase::getSubmissionId, submission.getId())
+                .in(ProgramSubmissionCase::getStatus, PENDING_CASE_STATES)
+                .orderByAsc(ProgramSubmissionCase::getSortNo));
+        for (ProgramSubmissionCase run : cases) {
+            submissions.renewLease(submission.getId(), queueWorkerId, 60);
+            try {
+                Map<String, Object> result = judge0.evaluationResult(run.getJudgeToken());
+                Integer statusId = statusId(result.get("status"));
+                if (statusId == null || statusId <= 2) {
+                    run.setStatus("PROCESSING");
                     run.setUpdatedAt(LocalDateTime.now());
                     submissionCases.updateById(run);
-                } catch (RuntimeException ignored) {
-                    // Keep the case in a pending state and retry on the next scheduled pass.
+                    continue;
                 }
+                String stdout = stringValue(result.get("stdout"));
+                String stderr = clip(stringValue(result.get("stderr")));
+                String compileOutput = clip(stringValue(result.get("compile_output")));
+                Integer exitCode = integerValue(result.get("exit_code"));
+                ExamProgramTestCase expected = testCases.selectById(run.getTestCaseId());
+                boolean passed = statusId == 3 && (exitCode == null || exitCode == 0)
+                        && (compileOutput == null || compileOutput.isBlank())
+                        && expected != null
+                        && ProgramEvaluationRules.normalizeOutput(stdout)
+                            .equals(ProgramEvaluationRules.normalizeOutput(expected.getExpectedOutput()));
+                run.setPassed(passed);
+                run.setStatus(caseStatus(statusId, passed));
+                run.setActualOutput(clip(stdout));
+                run.setStderr(stderr);
+                run.setCompileOutput(compileOutput);
+                run.setExecutionTime(decimalValue(result.get("time")));
+                run.setMemoryKb(integerValue(result.get("memory")));
+                run.setUpdatedAt(LocalDateTime.now());
+                submissionCases.updateById(run);
+            } catch (RuntimeException ex) {
+                submissions.recordQueueError(submission.getId(), queueWorkerId,
+                        "Judge0 result polling temporarily failed");
             }
-
-            long stillPending = submissionCases.selectCount(new LambdaQueryWrapper<ProgramSubmissionCase>()
-                    .eq(ProgramSubmissionCase::getSubmissionId, submission.getId())
-                    .in(ProgramSubmissionCase::getStatus, PENDING_CASE_STATES));
-            if (stillPending == 0) finishSubmission(submissions.selectById(submission.getId()));
-            else refreshSubmissionState(submission, "RUNNING");
         }
+        long stillPending = submissionCases.selectCount(new LambdaQueryWrapper<ProgramSubmissionCase>()
+                .eq(ProgramSubmissionCase::getSubmissionId, submission.getId())
+                .in(ProgramSubmissionCase::getStatus, PENDING_CASE_STATES));
+        if (stillPending == 0) finishSubmission(submissions.selectById(submission.getId()));
+        else refreshSubmissionState(submission, "RUNNING");
     }
 
     private void finishSubmission(ProgramSubmission submission) {

@@ -11,10 +11,55 @@ for(ExamCommandTestCase t:list){CommandSubmissionCase r=new CommandSubmissionCas
 public CommandSubmissionView latestForStudent(Long aid,Long qid,UserPrincipal user){ExamAttempt a=attempts.selectById(aid);if(a==null||!Objects.equals(a.getUserId(),user.getId()))throw new ResponseStatusException(HttpStatus.NOT_FOUND,"答卷不存在");PaperQuestion q=paperQuestions.selectById(qid);Exam e=exams.selectById(a.getExamId());if(q==null||e==null||!"COMMAND".equals(q.getSnapshotType())||!Objects.equals(q.getPaperId(),e.getPaperId()))throw new ResponseStatusException(HttpStatus.NOT_FOUND,"命令题不存在");CommandSubmission x=latest(aid,qid);return x==null?null:view(x);}
 public CommandSubmissionView detail(Long id,UserPrincipal u){CommandSubmission x=submissions.selectById(id);if(x==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"命令提交不存在");if("STUDENT".equals(u.getRole())){if(!Objects.equals(x.getUserId(),u.getId()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"无权查看");}else{ExamAttempt a=attempts.selectById(x.getAttemptId());if(a==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"答卷不存在");examAccess.requireManageAccess(a.getExamId(),u);}return view(x);}
 public List<Map<String,Object>> cases(Long id,UserPrincipal u){CommandSubmission x=submissions.selectById(id);if(x==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"提交不存在");ExamAttempt a=attempts.selectById(x.getAttemptId());if(a==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"答卷不存在");examAccess.requireManageAccess(a.getExamId(),u);List<Map<String,Object>> out=new ArrayList<>();for(CommandSubmissionCase r:submissionCases.selectList(new LambdaQueryWrapper<CommandSubmissionCase>().eq(CommandSubmissionCase::getSubmissionId,id).orderByAsc(CommandSubmissionCase::getSortNo))){ExamCommandTestCase t=testCases.selectById(r.getTestCaseId());Map<String,Object> m=new LinkedHashMap<>();m.put("sortNo",r.getSortNo());m.put("status",r.getStatus());m.put("passed",r.getPassed());m.put("actualOutput",r.getActualOutput());m.put("stderr",r.getStderr());m.put("errorMessage",r.getErrorMessage());m.put("elapsedMs",r.getElapsedMs());m.put("shell",t==null?null:t.getShell());m.put("expectedOutput",t==null?null:t.getExpectedOutput());m.put("hidden",t==null||Boolean.TRUE.equals(t.getHidden()));out.add(m);}return out;}
-@Transactional public void processPendingSubmissions(){CommandSubmission sub=submissions.selectOne(new LambdaQueryWrapper<CommandSubmission>().in(CommandSubmission::getStatus,List.of("QUEUED","RUNNING")).orderByAsc(CommandSubmission::getId).last("LIMIT 1"));if(sub==null)return;sub.setStatus("RUNNING");sub.setUpdatedAt(LocalDateTime.now());submissions.updateById(sub);
-List<CommandSubmissionCase> runs=submissionCases.selectList(new LambdaQueryWrapper<CommandSubmissionCase>().eq(CommandSubmissionCase::getSubmissionId,sub.getId()).in(CommandSubmissionCase::getStatus,List.of("QUEUED","PROCESSING")).orderByAsc(CommandSubmissionCase::getSortNo));boolean infra=false;
-for(CommandSubmissionCase run:runs){run.setStatus("PROCESSING");run.setUpdatedAt(LocalDateTime.now());submissionCases.updateById(run);ExamCommandTestCase t=testCases.selectById(run.getTestCaseId());if(t==null){run.setStatus("EXECUTION_ERROR");run.setErrorMessage("试卷命令测试点快照不存在");infra=true;}else try{CommandRunnerClient.EvaluationResult r=runner.evaluate(t,sub.getSourceCommand());boolean setup=r.errorMessage()==null&&!r.timedOut()&&r.setupExitCode()==0&&!"setup".equals(r.phase());
-if(!setup){run.setStatus("EXECUTION_ERROR");run.setErrorMessage(clip(r.errorMessage()==null?"初始化脚本失败":r.errorMessage()));infra=true;}else if(r.timedOut()&&"command".equals(r.phase())){run.setStatus("TIME_LIMIT_EXCEEDED");run.setErrorMessage("学生命令执行超时");}else if(r.timedOut()||"validation".equals(r.phase())||r.validationExitCode()!=0){run.setStatus("EXECUTION_ERROR");run.setErrorMessage("教师验证脚本失败或超时");infra=true;}else{boolean pass=r.commandExitCode()==(t.getExpectedExitCode()==null?0:t.getExpectedExitCode())&&CommandOutputComparator.matches(t.getExpectedOutput(),r.validationOutput());run.setPassed(pass);run.setStatus(pass?"ACCEPTED":"WRONG_ANSWER");run.setActualOutput(clip(r.validationOutput()));run.setStderr(clip((r.commandStderr()==null?"":r.commandStderr())+"\n"+(r.validationStderr()==null?"":r.validationStderr())));if(!pass)run.setErrorMessage("命令退出码或验证输出不匹配");}run.setElapsedMs(r.elapsedMs());}catch(RuntimeException ex){run.setStatus("EXECUTION_ERROR");run.setErrorMessage("独立运行节点暂不可用，请联系管理员");infra=true;}run.setUpdatedAt(LocalDateTime.now());submissionCases.updateById(run);}finish(submissions.selectById(sub.getId()),infra);}
+private final String queueWorkerId = UUID.randomUUID().toString();
+
+public void processPendingSubmissions() {
+ if (submissions.claimNext(queueWorkerId, 300) == 0) return;
+ CommandSubmission sub = submissions.findClaimed(queueWorkerId);
+ if (sub == null) return;
+ try {
+  processClaimedSubmission(sub);
+  submissions.releaseLease(sub.getId(), queueWorkerId);
+ } catch (RuntimeException ex) {
+  submissions.recordQueueError(sub.getId(), queueWorkerId,
+      "Command evaluation worker interrupted; task will be reclaimed after lease expiry");
+ }
+}
+
+private void processClaimedSubmission(CommandSubmission sub) {
+ List<CommandSubmissionCase> runs = submissionCases.selectList(new LambdaQueryWrapper<CommandSubmissionCase>()
+  .eq(CommandSubmissionCase::getSubmissionId, sub.getId())
+  .in(CommandSubmissionCase::getStatus, List.of("QUEUED", "PROCESSING"))
+  .orderByAsc(CommandSubmissionCase::getSortNo));
+ boolean infra = false;
+ for (CommandSubmissionCase run : runs) {
+  submissions.renewLease(sub.getId(), queueWorkerId, 300);
+  run.setStatus("PROCESSING"); run.setUpdatedAt(LocalDateTime.now()); submissionCases.updateById(run);
+  ExamCommandTestCase t = testCases.selectById(run.getTestCaseId());
+  if (t == null) { run.setStatus("EXECUTION_ERROR"); run.setErrorMessage("试卷命令测试点快照不存在"); infra = true; }
+  else try {
+   CommandRunnerClient.EvaluationResult r = runner.evaluate(t, sub.getSourceCommand());
+   boolean setup = r.errorMessage() == null && !r.timedOut() && r.setupExitCode() == 0 && !"setup".equals(r.phase());
+   if (!setup) { run.setStatus("EXECUTION_ERROR"); run.setErrorMessage(clip(r.errorMessage() == null ? "初始化脚本失败" : r.errorMessage())); infra = true; }
+   else if (r.timedOut() && "command".equals(r.phase())) { run.setStatus("TIME_LIMIT_EXCEEDED"); run.setErrorMessage("学生命令执行超时"); }
+   else if (r.timedOut() || "validation".equals(r.phase()) || r.validationExitCode() != 0) {
+    run.setStatus("EXECUTION_ERROR"); run.setErrorMessage("教师验证脚本失败或超时"); infra = true;
+   } else {
+    boolean pass = r.commandExitCode() == (t.getExpectedExitCode() == null ? 0 : t.getExpectedExitCode())
+        && CommandOutputComparator.matches(t.getExpectedOutput(), r.validationOutput());
+    run.setPassed(pass); run.setStatus(pass ? "ACCEPTED" : "WRONG_ANSWER");
+    run.setActualOutput(clip(r.validationOutput()));
+    run.setStderr(clip((r.commandStderr() == null ? "" : r.commandStderr()) + "\n" + (r.validationStderr() == null ? "" : r.validationStderr())));
+    if (!pass) run.setErrorMessage("命令退出码或验证输出不匹配");
+   }
+   run.setElapsedMs(r.elapsedMs());
+  } catch (RuntimeException ex) {
+   run.setStatus("EXECUTION_ERROR"); run.setErrorMessage("独立运行节点暂不可用，请联系管理员"); infra = true;
+  }
+  run.setUpdatedAt(LocalDateTime.now()); submissionCases.updateById(run);
+ }
+ finish(submissions.selectById(sub.getId()), infra);
+}
 private void finish(CommandSubmission sub,boolean infra){if(sub==null||DONE.contains(sub.getStatus()))return;List<CommandSubmissionCase> rs=submissionCases.selectList(new LambdaQueryWrapper<CommandSubmissionCase>().eq(CommandSubmissionCase::getSubmissionId,sub.getId()).orderByAsc(CommandSubmissionCase::getSortNo));List<Integer>w=new ArrayList<>();for(CommandSubmissionCase r:rs){ExamCommandTestCase t=testCases.selectById(r.getTestCaseId());w.add(t==null?1:t.getWeight());}List<Integer> pts=ProgramEvaluationRules.allocatePoints(w,sub.getMaxScore()==null?0:sub.getMaxScore());int score=0,passed=0;for(int i=0;i<rs.size();i++){CommandSubmissionCase r=rs.get(i);int award=Boolean.TRUE.equals(r.getPassed())?pts.get(i):0;r.setAwardedScore(award);r.setUpdatedAt(LocalDateTime.now());submissionCases.updateById(r);if(Boolean.TRUE.equals(r.getPassed()))passed++;score+=award;}sub.setScore(score);sub.setPassedCases(passed);sub.setTotalCases(rs.size());sub.setStatus(infra?"FAILED":"GRADED");sub.setUpdatedAt(LocalDateTime.now());submissions.updateById(sub);applyScore(sub);}
 private void applyScore(CommandSubmission sub){CommandSubmission last=latest(sub.getAttemptId(),sub.getPaperQuestionId());if(last==null||!Objects.equals(last.getId(),sub.getId()))return;ExamAnswer a=answer(sub.getAttemptId(),sub.getPaperQuestionId());if(a==null){a=new ExamAnswer();a.setAttemptId(sub.getAttemptId());a.setPaperQuestionId(sub.getPaperQuestionId());}a.setAnswerText(sub.getSourceCommand());a.setScore(sub.getScore()==null?0:sub.getScore());a.setManualPending(false);if(a.getId()==null)answers.insert(a);else answers.updateById(a);completeAttempt(sub.getAttemptId());}
 private void savePending(Long aid,Long qid,String src){ExamAnswer a=answer(aid,qid);if(a==null){a=new ExamAnswer();a.setAttemptId(aid);a.setPaperQuestionId(qid);}a.setAnswerText(src);a.setScore(0);a.setCorrect(null);a.setManualPending(true);if(a.getId()==null)answers.insert(a);else answers.updateById(a);}

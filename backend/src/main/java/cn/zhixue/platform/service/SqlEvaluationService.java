@@ -153,21 +153,29 @@ public class SqlEvaluationService {
     }
 
     /** Processes a bounded queue on the isolated SQL Lab service. One submission per call. */
-    public void processPendingSubmissions() {
-        SqlSubmission submission = submissions.selectOne(new LambdaQueryWrapper<SqlSubmission>()
-                .in(SqlSubmission::getStatus, List.of("QUEUED", "RUNNING"))
-                .orderByAsc(SqlSubmission::getId).last("LIMIT 1"));
-        if (submission == null) return;
-        submission.setStatus("RUNNING");
-        submission.setUpdatedAt(LocalDateTime.now());
-        submissions.updateById(submission);
+    private final String queueWorkerId = UUID.randomUUID().toString();
 
+    public void processPendingSubmissions() {
+        if (submissions.claimNext(queueWorkerId, 300) == 0) return;
+        SqlSubmission submission = submissions.findClaimed(queueWorkerId);
+        if (submission == null) return;
+        try {
+            processClaimedSubmission(submission);
+            submissions.releaseLease(submission.getId(), queueWorkerId);
+        } catch (RuntimeException ex) {
+            submissions.recordQueueError(submission.getId(), queueWorkerId,
+                    "SQL evaluation worker interrupted; task will be reclaimed after lease expiry");
+        }
+    }
+
+    private void processClaimedSubmission(SqlSubmission submission) {
         List<SqlSubmissionCase> cases = submissionCases.selectList(new LambdaQueryWrapper<SqlSubmissionCase>()
                 .eq(SqlSubmissionCase::getSubmissionId, submission.getId())
                 .in(SqlSubmissionCase::getStatus, List.of("QUEUED", "PROCESSING"))
                 .orderByAsc(SqlSubmissionCase::getSortNo));
         boolean infrastructureFailure = false;
         for (SqlSubmissionCase run : cases) {
+            submissions.renewLease(submission.getId(), queueWorkerId, 300);
             run.setStatus("PROCESSING");
             run.setUpdatedAt(LocalDateTime.now());
             submissionCases.updateById(run);
@@ -197,7 +205,6 @@ public class SqlEvaluationService {
             run.setUpdatedAt(LocalDateTime.now());
             submissionCases.updateById(run);
         }
-
         finishSubmission(submissions.selectById(submission.getId()), infrastructureFailure);
     }
 

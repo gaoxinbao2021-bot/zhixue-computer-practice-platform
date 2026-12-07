@@ -18,6 +18,6 @@ public class ProgramSubmission {
     private Integer maxScore;
     private Integer passedCases;
     private Integer totalCases;
-    private LocalDateTime createdAt;
+    private String leaseOwner; private LocalDateTime leaseUntil; private Integer evaluationAttempts; private String lastError; private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }
