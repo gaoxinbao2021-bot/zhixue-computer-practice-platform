@@ -25,9 +25,12 @@ public interface ProgramSubmissionMapper extends BaseMapper<ProgramSubmission> {
  ProgramSubmission findClaimed(@Param("owner") String owner);
  @Update("UPDATE program_submission SET lease_until=DATE_ADD(UTC_TIMESTAMP(), INTERVAL #{leaseSeconds} SECOND) WHERE id=#{id} AND lease_owner=#{owner}")
  int renewLease(@Param("id") Long id,@Param("owner") String owner,@Param("leaseSeconds") int leaseSeconds);
- @Update("UPDATE program_submission SET status=CASE WHEN status='RUNNING' THEN 'QUEUED' ELSE status END,
+ @Update("""
+ UPDATE program_submission
+ SET status=CASE WHEN status='RUNNING' THEN 'QUEUED' ELSE status END,
      lease_owner=NULL,lease_until=NULL
- WHERE id=#{id} AND lease_owner=#{owner}")
+ WHERE id=#{id} AND lease_owner=#{owner}
+ """)
  int releaseLease(@Param("id") Long id,@Param("owner") String owner);
  @Update("UPDATE program_submission SET last_error=#{message},updated_at=UTC_TIMESTAMP() WHERE id=#{id} AND lease_owner=#{owner}")
  int recordQueueError(@Param("id") Long id,@Param("owner") String owner,@Param("message") String message);
