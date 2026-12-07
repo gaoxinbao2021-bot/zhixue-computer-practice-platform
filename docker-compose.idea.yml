@@ -1,0 +1,10 @@
+# IntelliJ IDEA local development only.
+# These loopback-only ports let a Spring Boot process launched by IDEA access
+# the isolated MySQL Lab and Linux command runner containers.
+services:
+  mysql-lab:
+    ports:
+      - "127.0.0.1:13307:3306"
+  command-runner:
+    ports:
+      - "127.0.0.1:18090:8090"

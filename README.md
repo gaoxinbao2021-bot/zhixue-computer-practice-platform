@@ -67,3 +67,6 @@ COMMAND 题教师可配置运行环境、初始化脚本、学生命令期望退
  
 ## V1.0 D6：教学实训任务与过程性评价
 D6 新增独立教学实训任务模块。教师关联课程、填写任务说明/学习目标/评价标准、配置总分和过程分上限，并将任务分配给可管理班级；任务支持草稿、发布、关闭和截止时间。学生在任务工作台记录计划、实操、调试与反思过程，提交实训成果和自我反思。教师可查看完整过程时间线与成果，按过程表现、成果质量分别评分，或退回学生修改后再次提交。过程记录是学生主动填写的教学留痕，不是键盘/屏幕隐式监控。存量数据库升级前备份并执行 V1_0_9__practice_tasks_and_process_assessment.sql。
+
+## IntelliJ IDEA 本地开发
+导入、JDK 21、Maven、MySQL 8.4、MySQL Lab、Linux command-runner、Spring Boot 运行配置和 Vue 本地开发服务器的完整步骤见 [docs/IDEA_IMPORT_GUIDE.md](docs/IDEA_IMPORT_GUIDE.md)。IDEA 本地调试时使用额外的 docker-compose.idea.yml 将开发所需依赖端口仅绑定到本机回环地址；不要把此覆盖文件用于生产部署。
