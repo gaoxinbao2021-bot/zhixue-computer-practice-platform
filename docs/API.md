@@ -103,3 +103,13 @@ SQL 测试点由初始化脚本、验证 SELECT/WITH 查询、期望结果 JSON�
 - `GET /api/command-submissions/{submissionId}/cases`：教师/管理员查看详情，学生不可访问隐藏验证输出。
 
 命令题需先配置测试点才可组卷。每测试点在独立临时目录依次执行初始化脚本、学生命令、教师验证脚本；三段分别最多执行配置的 1–15 秒，单测试点总执行时间最多 45 秒。学生命令退出码和验证脚本输出共同决定通过状态。输出统一换行符并忽略首尾空白，内部空格严格比较。按权重评分并异步回写答卷；学生只得到状态、通过数和分数。运行容器支持 Linux Bash / Linux PowerShell 7，不是 VM 级隔离，也不是 Windows Server 原生环境。存量数据库升级请备份后执行 `V1_0_7__command_auto_evaluation.sql`。
+
+
+## V1.0 D5：Windows Server 原生 PowerShell、评测队列和审计
+- 命令题 shell 新增 `WINDOWS_POWERSHELL`；教师继续使用命令测试点接口维护测试点。
+- Windows 环境必须配置独立的 `WINDOWS_COMMAND_RUNNER_URL` 与 `WINDOWS_COMMAND_RUNNER_TOKEN`。后端按测试点 shell 自动选择 Linux 或 Windows 运行节点。
+- Windows Runner 为每个测试点创建一次性 Hyper-V Windows Server VM，移除 VM 网卡，使用 PowerShell Direct over VMBus 执行，并在结束后删除 VM 和差分磁盘。
+- 审计查询 `GET /api/audit-logs?limit=100&module=QUESTION&action=QUESTION_UPDATED&actorUserId=1&from=2026-12-01T00:00:00&to=2026-12-31T23:59:59` 支持 module/action/actorUserId/from/to 筛选。
+- PROGRAM/SQL/COMMAND 提交表增加 lease_owner、lease_until、evaluation_attempts、last_error；多个后端实例通过原子领取租约、执行续租和过期恢复实现接管。暂时性 SQL/命令执行节点错误最多重试3次。
+
+存量数据库备份后执行 `V1_0_8__evaluation_queue_leases.sql`。

@@ -11,11 +11,12 @@
 - 题目多标签管理，支持课程、题型、关键词及标签 AND/OR 组合检索。
 - 手动选题组卷、题目快照、考试按班级发布。
 - 学生在线考试、自动保存与恢复、超时自动收卷。
-- 单选、多选、判断、填空自动评分；C/C++/Java/Python/C# 程序设计题使用 Judge0 隐藏测试点自动评测；SQL、DDL/DML、存储过程、函数和触发器题使用独立 MySQL Lab 自动评测；Linux Bash / PowerShell 7 命令题使用隔离运行节点自动评测；简答题由教师人工阅卷。
+- 单选、多选、判断、填空自动评分；C/C++/Java/Python/C# 程序设计题使用 Judge0 隐藏测试点自动评测；SQL、DDL/DML、存储过程、函数和触发器题使用独立 MySQL Lab 自动评测；Linux Bash / PowerShell 7 命令题使用隔离容器评测；Windows PowerShell 题可选用独立 Hyper-V Windows Server 执行节点；简答题由教师人工阅卷。
 - 成绩公布、个人成绩查询及考试均分、及格率和分数段统计。
 - Monaco 在线代码编辑器与 Judge0 CE 异步运行适配器；支持 C、C++、Java、Python、C# 的语言 ID 配置。
 - MySQL Lab 独立 MySQL 8.4 实验服务，按学生建立隔离 schema 和专用账号，支持 SCHOOL/EMPTY 环境、SQL 执行、重置和关闭。
-- 独立命令运行服务：Bash / PowerShell 7、每测试点独立临时目录/UID、出站网络阻断、CPU/内存/进程/文件/时限限制；不挂载宿主机目录或 Docker Socket。
+- 独立 Linux 命令运行服务：Bash / PowerShell 7，临时工作目录/UID、出站网络阻断和容器资源限制。
+- 可选 Windows Server Hyper-V 命令运行服务：每测试点创建一次性 Windows Server VM 和差分磁盘，移除虚拟网卡，通过 PowerShell Direct 执行 Windows PowerShell，结束后销毁 VM；该服务部署在独立 Hyper-V 主机，不由 Linux Compose 自动启动。
 - Docker Compose：业务 MySQL、隔离实验 MySQL、Redis、Spring Boot、Vue/Nginx。
 - GitHub Actions：后端 Maven verify、前端生产构建。
 
@@ -62,4 +63,4 @@
 ## 命令行实训自动评测（V1.0 D4）
 COMMAND 题教师可配置运行环境、初始化脚本、学生命令期望退出码、验证脚本及期望输出、权重、隐藏属性和时限。组卷时固定测试点快照；学生提交后后台异步执行、自动判分并回写成绩。每测试点的初始化、学生命令、验证脚本各有 1–15 秒时限，三阶段合计最长 45 秒。独立 command-runner 容器使用临时目录与随机非特权 UID；学生进程出站网络被阻断，容器根文件系统只读、无宿主机挂载和资源限制。该容器并非 VM 级隔离，学校实机安全验收仍是上线前置条件。
 
-配置独立 `COMMAND_RUNNER_TOKEN`，不要复用 JWT 或 MySQL Lab 密钥。存量数据库备份后执行 `V1_0_7__command_auto_evaluation.sql`。PowerShell 7 在 Linux 运行，不支持 Windows Server 专有服务/角色/注册表管理命令。
+配置独立 `COMMAND_RUNNER_TOKEN`，不要复用 JWT 或 MySQL Lab 密钥。存量数据库备份后执行 `V1_0_7__command_auto_evaluation.sql`。Windows 原生题型需要单独部署 `windows-command-runner`，由学校 Windows Server Hyper-V 主机创建一次性 VM。Linux PowerShell 7 不等同于 Windows Server。

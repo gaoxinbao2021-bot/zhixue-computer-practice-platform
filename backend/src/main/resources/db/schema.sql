@@ -257,3 +257,25 @@ CREATE TABLE IF NOT EXISTS command_test_case (id BIGINT PRIMARY KEY AUTO_INCREME
 CREATE TABLE IF NOT EXISTS exam_command_test_case (id BIGINT PRIMARY KEY AUTO_INCREMENT,paper_question_id BIGINT NOT NULL,sort_no INT NOT NULL,shell VARCHAR(20) NOT NULL,setup_script LONGTEXT,validation_script LONGTEXT NOT NULL,expected_output LONGTEXT NOT NULL,expected_exit_code INT NOT NULL DEFAULT 0,weight INT NOT NULL DEFAULT 1,hidden TINYINT(1) NOT NULL DEFAULT 1,timeout_seconds INT NOT NULL DEFAULT 5,INDEX idx_exam_command_case_question(paper_question_id,sort_no),CONSTRAINT fk_exam_command_case_question FOREIGN KEY(paper_question_id) REFERENCES exam_paper_question(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS command_submission (id BIGINT PRIMARY KEY AUTO_INCREMENT,attempt_id BIGINT NOT NULL,paper_question_id BIGINT NOT NULL,user_id BIGINT NOT NULL,source_command LONGTEXT NOT NULL,status VARCHAR(40) NOT NULL DEFAULT 'QUEUED',score INT NOT NULL DEFAULT 0,max_score INT NOT NULL DEFAULT 0,passed_cases INT NOT NULL DEFAULT 0,total_cases INT NOT NULL DEFAULT 0,created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,INDEX idx_command_submission_attempt_question(attempt_id,paper_question_id,id),INDEX idx_command_submission_status(status,id),CONSTRAINT fk_command_submission_attempt FOREIGN KEY(attempt_id) REFERENCES exam_attempt(id) ON DELETE CASCADE,CONSTRAINT fk_command_submission_question FOREIGN KEY(paper_question_id) REFERENCES exam_paper_question(id),CONSTRAINT fk_command_submission_user FOREIGN KEY(user_id) REFERENCES sys_user(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS command_submission_case (id BIGINT PRIMARY KEY AUTO_INCREMENT,submission_id BIGINT NOT NULL,test_case_id BIGINT NOT NULL,sort_no INT NOT NULL,status VARCHAR(40) NOT NULL DEFAULT 'QUEUED',passed TINYINT(1) NULL,awarded_score INT NOT NULL DEFAULT 0,actual_output LONGTEXT,stderr LONGTEXT,error_message VARCHAR(1200) NULL,elapsed_ms BIGINT NULL,created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,INDEX idx_command_case_submission(submission_id,sort_no),INDEX idx_command_case_queue(status,id),CONSTRAINT fk_command_submission_case_submission FOREIGN KEY(submission_id) REFERENCES command_submission(id) ON DELETE CASCADE,CONSTRAINT fk_command_submission_case_test FOREIGN KEY(test_case_id) REFERENCES exam_command_test_case(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- V1.0.8: expiring leases for crash-recoverable asynchronous evaluation queues
+ALTER TABLE program_submission
+  ADD COLUMN lease_owner VARCHAR(64) NULL,
+  ADD COLUMN lease_until DATETIME NULL,
+  ADD COLUMN evaluation_attempts INT NOT NULL DEFAULT 0,
+  ADD COLUMN last_error VARCHAR(1000) NULL,
+  ADD INDEX idx_program_submission_lease(status,lease_until,id);
+
+ALTER TABLE sql_submission
+  ADD COLUMN lease_owner VARCHAR(64) NULL,
+  ADD COLUMN lease_until DATETIME NULL,
+  ADD COLUMN evaluation_attempts INT NOT NULL DEFAULT 0,
+  ADD COLUMN last_error VARCHAR(1000) NULL,
+  ADD INDEX idx_sql_submission_lease(status,lease_until,id);
+
+ALTER TABLE command_submission
+  ADD COLUMN lease_owner VARCHAR(64) NULL,
+  ADD COLUMN lease_until DATETIME NULL,
+  ADD COLUMN evaluation_attempts INT NOT NULL DEFAULT 0,
+  ADD COLUMN last_error VARCHAR(1000) NULL,
+  ADD INDEX idx_command_submission_lease(status,lease_until,id);

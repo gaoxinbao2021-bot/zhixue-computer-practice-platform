@@ -102,3 +102,19 @@ Compose 启动独立 `command-runner` 容器，通过内部网络只向后端提
 运行容器不发布端口、不挂载宿主机目录/Docker Socket，根文件系统只读。学生脚本以随机非特权 UID 在每测试点独立临时目录运行，出站网络流量被规则阻断，每段脚本最多运行 1–15 秒（单测试点三阶段合计最长 45 秒），并限制 CPU 时间、文件大小、文件描述符、进程数及容器 CPU/内存/PID；结束后清理残留进程和目录。容器并非 VM 级隔离，学校需做真实环境安全评估、攻防和压力测试。
 
 只支持 Linux Bash / Linux PowerShell 7。它不是 Windows Server，Windows 专有服务、角色、注册表或 Windows PowerShell 5.1 模块不能自动评测。存量数据库先备份，再执行 `V1_0_7__command_auto_evaluation.sql`。
+
+
+## V1.0 D5：Windows Server 原生 PowerShell
+Linux Compose 负责业务后端和 Linux command-runner。Windows 原生执行须独立部署 `windows-command-runner`：专用 Windows Server 2022/2025 Hyper-V 主机、封存的 Windows Server guest VHDX、来宾账户和 PowerShell Direct。每个测试点创建一次性 Generation 2 VM 与差分磁盘、删除所有 VM 网卡、经 VMBus 执行脚本，结束后销毁 VM 和差分磁盘。Hyper-V 宿主机服务身份拥有 Hyper-V 管理权限；若课程需要安装/管理 Windows Server 角色，可让专用来宾账户在一次性 VM 内拥有本地管理员权限，但不得授予宿主机权限。
+
+配置后端 `WINDOWS_COMMAND_RUNNER_URL` 和 `WINDOWS_COMMAND_RUNNER_TOKEN`；Windows 主机侧配置 `WINDOWS_RUNNER_TOKEN`、`WINDOWS_RUNNER_BASE_VHDX`、`WINDOWS_RUNNER_WORK_ROOT`、`WINDOWS_RUNNER_GUEST_USER`、`WINDOWS_RUNNER_GUEST_PASSWORD`、`WINDOWS_RUNNER_HTTPS_PREFIX`。证书使用学校内部 CA，后端信任该 CA；防火墙只允许后端 IP 访问。不要将 Windows Runner 部署在域控制器或平台业务服务器。
+
+PowerShell Direct 系统要求见 Microsoft 文档：Windows Server 2016 或更高版本主机/来宾、VM 本地运行、宿主服务身份为 Hyper-V 管理员并提供有效来宾凭据。https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/powershell-direct
+
+GitHub Actions Windows job 只验证 PowerShell 语法和静态隔离标记；不能代表已完成 Hyper-V 实机集成。启用 Windows 题型前，学校应测试 VM 创建/删除、VM 无网卡、guest 权限、角色/服务任务、超时回收、宿主机重启、差分盘清理和安全边界。
+
+## V1.0 D5 队列可靠性
+PROGRAM、SQL、COMMAND 提交记录新增租约所有者、到期时间、领取次数和最近错误。原子 UPDATE 领取任务，执行中续租；正常处理后释放租约，仍待处理的任务重新入队。实例崩溃时保留租约，租约过期后其他实例接管。SQL/命令评测执行节点临时故障最多自动重试3次。新增迁移 `V1_0_8__evaluation_queue_leases.sql`。多后端环境仍需在学校 MySQL 上开展并发争抢和租约恢复压力测试。
+
+## V1.0 D5 审计与可信代理
+审计扩展到题目、试卷、考试发布、学生交卷、人工阅卷与成绩公布；不记录学生源代码、SQL 或命令正文。审计默认记录 TCP 对端地址，不自动信任 X-Forwarded-For。只有部署在可信反向代理后，才设置 `AUDIT_TRUST_FORWARDED_FOR=true`，并确保后端只能由该代理访问。

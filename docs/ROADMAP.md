@@ -52,3 +52,16 @@
 - [x] 比较器单元测试、Python 运行节点测试、CI 镜像构建
 - [ ] 学校真实容器执行、安全攻防、并发压测及异常清理验收
 - [ ] Windows Server 原生执行环境（本阶段仅 Linux Bash/PowerShell 7）
+
+
+## V1.0 D5：Windows 原生实训、异步队列和审计
+- [x] Windows PowerShell（Hyper-V）命令题运行环境适配
+- [x] 独立 Windows Server Hyper-V Runner：一次性 VM/差分磁盘、移除网卡、PowerShell Direct 和完成后清理
+- [x] 教师端命令测试点支持 Windows PowerShell 环境选择，后端按 shell 路由
+- [x] PROGRAM/SQL/COMMAND 使用数据库租约、原子任务领取、续租、过期任务恢复
+- [x] 临时 SQL/命令执行节点错误有限次数自动重试
+- [x] 审计覆盖题目、组卷、考试发布、学生交卷、人工阅卷和成绩公布
+- [x] Windows GitHub Actions PowerShell 语法/隔离静态检查
+- [x] Docker Compose 集成启动及后端健康检查纳入 CI
+- [ ] 学校 Windows Hyper-V 主机实机集成、攻击面和异常回收测试
+- [ ] 学校环境 MySQL/Judge0/Linux Runner/Windows Hyper-V 多实例并发端到端与压力测试
