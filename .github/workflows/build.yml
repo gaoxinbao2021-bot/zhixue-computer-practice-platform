@@ -83,3 +83,18 @@ jobs:
       - name: Build Vue application
         working-directory: frontend
         run: npm run build
+
+  source-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create clean IntelliJ IDEA source archive
+        run: |
+          git archive --format=zip --prefix=zhixue-computer-practice-platform/ HEAD \
+            -o zhixue-computer-practice-platform-source.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhixue-computer-practice-platform-source
+          path: zhixue-computer-practice-platform-source.zip
+          if-no-files-found: error
+          retention-days: 30
