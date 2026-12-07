@@ -684,42 +684,42 @@ async function createPracticeTask(){
     ElMessage.success('实训任务草稿已创建');taskForm.title='';await loadPracticeTasks()
   }catch(e){notifyError(e)}
 }
-async function publishPracticeTask(task:PracticeTask){try{await api.post(\`/practice-tasks/\${task.id}/publish\`);ElMessage.success('任务已发布');await loadPracticeTasks()}catch(e){notifyError(e)}}
-async function closePracticeTask(task:PracticeTask){try{await api.post(\`/practice-tasks/\${task.id}/close\`);ElMessage.success('任务已关闭');await loadPracticeTasks()}catch(e){notifyError(e)}}
+async function publishPracticeTask(task:PracticeTask){try{await api.post(`/practice-tasks/${task.id}/publish`);ElMessage.success('任务已发布');await loadPracticeTasks()}catch(e){notifyError(e)}}
+async function closePracticeTask(task:PracticeTask){try{await api.post(`/practice-tasks/${task.id}/close`);ElMessage.success('任务已关闭');await loadPracticeTasks()}catch(e){notifyError(e)}}
 async function openStudentPracticeTask(task:PracticeTask){
-  try{const {data}=await api.get(\`/practice-tasks/\${task.id}/my-work\`);selectedPracticeTask.value=data.task;practiceProgress.value=data.progress || []
+  try{const {data}=await api.get(`/practice-tasks/${task.id}/my-work`);selectedPracticeTask.value=data.task;practiceProgress.value=data.progress || []
     selectedPracticeWork.value=data.submission;taskSubmitForm.workContent=data.submission?.workContent || '';taskSubmitForm.reflection=data.submission?.reflection || ''
   }catch(e){notifyError(e)}
 }
 async function addPracticeProgress(){
   if(!selectedPracticeTask.value)return
-  try{await api.post(\`/practice-tasks/\${selectedPracticeTask.value.id}/progress\`,taskProgressForm);taskProgressForm.content='';taskProgressForm.evidenceReference=''
+  try{await api.post(`/practice-tasks/${selectedPracticeTask.value.id}/progress`,taskProgressForm);taskProgressForm.content='';taskProgressForm.evidenceReference=''
     await openStudentPracticeTask(selectedPracticeTask.value);ElMessage.success('学习过程记录已保存')
   }catch(e){notifyError(e)}
 }
 async function submitPracticeWork(){
   if(!selectedPracticeTask.value)return
-  try{await api.post(\`/practice-tasks/\${selectedPracticeTask.value.id}/submit\`,taskSubmitForm);await openStudentPracticeTask(selectedPracticeTask.value);await loadPracticeTasks();ElMessage.success('实训成果已提交，等待教师评价')}
+  try{await api.post(`/practice-tasks/${selectedPracticeTask.value.id}/submit`,taskSubmitForm);await openStudentPracticeTask(selectedPracticeTask.value);await loadPracticeTasks();ElMessage.success('实训成果已提交，等待教师评价')}
   catch(e){notifyError(e)}
 }
 async function openPracticeSubmissions(task:PracticeTask){
   selectedPracticeTask.value=task;selectedPracticeWork.value=null
-  try{const {data}=await api.get(\`/practice-tasks/\${task.id}/submissions\`);practiceSubmissions.value=data || []}catch(e){notifyError(e)}
+  try{const {data}=await api.get(`/practice-tasks/${task.id}/submissions`);practiceSubmissions.value=data || []}catch(e){notifyError(e)}
 }
 async function openPracticeReview(row:any){
-  try{const {data}=await api.get(\`/practice-tasks/submissions/\${row.id}/review\`);selectedPracticeWork.value=data;practiceProgress.value=data.progress || []
+  try{const {data}=await api.get(`/practice-tasks/submissions/${row.id}/review`);selectedPracticeWork.value=data;practiceProgress.value=data.progress || []
     taskGradeForm.processScore=data.submission.processScore || 0;taskGradeForm.resultScore=data.submission.resultScore || 0;taskGradeForm.teacherComment=data.submission.teacherComment || ''
   }catch(e){notifyError(e)}
 }
 async function gradePracticeWork(){
   if(!selectedPracticeWork.value)return
-  try{await api.post(\`/practice-tasks/submissions/\${selectedPracticeWork.value.submission.id}/grade\`,taskGradeForm);ElMessage.success('过程与成果评价已保存');await loadPracticeTasks()
+  try{await api.post(`/practice-tasks/submissions/${selectedPracticeWork.value.submission.id}/grade`,taskGradeForm);ElMessage.success('过程与成果评价已保存');await loadPracticeTasks()
     if(selectedPracticeTask.value)await openPracticeSubmissions(selectedPracticeTask.value);selectedPracticeWork.value=null
   }catch(e){notifyError(e)}
 }
 async function returnPracticeWork(){
   if(!selectedPracticeWork.value)return
-  try{await api.post(\`/practice-tasks/submissions/\${selectedPracticeWork.value.submission.id}/return\`,{teacherComment:taskGradeForm.teacherComment});ElMessage.success('已退回学生修改');await loadPracticeTasks()
+  try{await api.post(`/practice-tasks/submissions/${selectedPracticeWork.value.submission.id}/return`,{teacherComment:taskGradeForm.teacherComment});ElMessage.success('已退回学生修改');await loadPracticeTasks()
     if(selectedPracticeTask.value)await openPracticeSubmissions(selectedPracticeTask.value);selectedPracticeWork.value=null
   }catch(e){notifyError(e)}
 }

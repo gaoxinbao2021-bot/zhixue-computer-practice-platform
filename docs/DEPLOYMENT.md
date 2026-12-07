@@ -118,3 +118,12 @@ PROGRAM、SQL、COMMAND 提交记录新增租约所有者、到期时间、领�
 
 ## V1.0 D5 审计与可信代理
 审计扩展到题目、试卷、考试发布、学生交卷、人工阅卷与成绩公布；不记录学生源代码、SQL 或命令正文。审计默认记录 TCP 对端地址，不自动信任 X-Forwarded-For。只有部署在可信反向代理后，才设置 `AUDIT_TRUST_FORWARDED_FOR=true`，并确保后端只能由该代理访问。
+
+ 
+## V1.0 D6 实训任务数据库升级
+
+全新安装请直接使用当前最新版 backend/src/main/resources/db/schema.sql。已有环境必须先备份业务数据库，再执行：
+
+- backend/src/main/resources/db/migration/V1_0_9__practice_tasks_and_process_assessment.sql
+
+此迁移新增 practice_task、practice_task_class、practice_task_submission、practice_task_progress 四张表，不修改既有考试答卷和自动评测表。建议在维护窗口执行迁移，再发布应用新版本。迁移完成后使用教师账号创建草稿任务、分配班级并发布，再使用对应班级学生账号验证过程记录、提交、退回修改和重新提交。过程记录只接受主动填写文本及佐证引用，不会采集键盘、屏幕或其他隐式行为数据；佐证附件并未托管在平台上。

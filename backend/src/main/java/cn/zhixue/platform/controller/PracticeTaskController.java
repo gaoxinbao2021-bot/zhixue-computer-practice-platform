@@ -103,7 +103,7 @@ public class PracticeTaskController {
             if (allowedClasses.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先创建或关联至少一个本人管理的班级");
             classIds = allowedClasses;
         }
-        if (!allowedClasses.containsAll(classIds))
+        if (!allowedClasses.containsAll(classIds)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只能给自己管理范围内的班级布置任务");
         }
         PracticeTask task = new PracticeTask();
@@ -133,7 +133,7 @@ public class PracticeTaskController {
             if (allowedClasses.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先创建或关联至少一个本人管理的班级");
             classIds = allowedClasses;
         }
-        if (!allowedClasses.containsAll(classIds))
+        if (!allowedClasses.containsAll(classIds)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只能给自己管理范围内的班级布置任务");
         }
         apply(task, request);
