@@ -101,7 +101,7 @@ Compose 启动独立 `command-runner` 容器，通过内部网络只向后端提
 
 运行容器不发布端口、不挂载宿主机目录/Docker Socket，根文件系统只读。学生脚本以随机非特权 UID 在每测试点独立临时目录运行，出站网络流量被规则阻断，每段脚本最多运行 1–15 秒（单测试点三阶段合计最长 45 秒），并限制 CPU 时间、文件大小、文件描述符、进程数及容器 CPU/内存/PID；结束后清理残留进程和目录。容器并非 VM 级隔离，学校需做真实环境安全评估、攻防和压力测试。
 
-只支持 Linux Bash / Linux PowerShell 7。它不是 Windows Server，Windows 专有服务、角色、注册表或 Windows PowerShell 5.1 模块不能自动评测。存量数据库先备份，再执行 `V1_0_7__command_auto_evaluation.sql`。
+D4 Linux command-runner 支持 Linux Bash / Linux PowerShell 7。D5 增加可选 Windows Server Hyper-V Runner，提供 Windows PowerShell 原生脚本执行；需单独部署 Windows 主机并配置 HTTPS 令牌，Linux Compose 不会自动启动 Windows Runner。存量数据库先备份，再执行 `V1_0_7__command_auto_evaluation.sql`。
 
 
 ## V1.0 D5：Windows Server 原生 PowerShell
