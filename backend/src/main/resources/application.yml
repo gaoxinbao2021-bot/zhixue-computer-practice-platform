@@ -56,6 +56,8 @@ app:
   command-runner:
     base-url: ${COMMAND_RUNNER_URL:}
     token: ${COMMAND_RUNNER_TOKEN:}
+    windows-base-url: ${WINDOWS_COMMAND_RUNNER_URL:}
+    windows-token: ${WINDOWS_COMMAND_RUNNER_TOKEN:}
     poll-delay-ms: ${COMMAND_EVALUATION_POLL_DELAY_MS:2000}
     initial-delay-ms: ${COMMAND_EVALUATION_INITIAL_DELAY_MS:5000}
     max-cases: ${COMMAND_EVALUATION_MAX_CASES:12}

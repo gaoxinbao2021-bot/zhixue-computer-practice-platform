@@ -864,10 +864,10 @@ onMounted(()=>{if(token.value)loadMe()})
             <template #footer><el-button @click="sqlCaseDialogVisible=false">取消</el-button><el-button type="primary" @click="saveSqlCases">保存 SQL 测试点</el-button></template>
           </el-dialog>
           <el-dialog v-model="commandCaseDialogVisible" title="命令练习题 · 隔离自动评测测试点" width="960px">
-            <el-alert type="warning" :closable="false" show-icon title="支持 Linux Bash 与 Linux PowerShell 7。运行环境不是 Windows Server，Windows 专有服务、角色、注册表和管理模块不适用。"/>
+            <el-alert type="warning" :closable="false" show-icon title="支持 Linux Bash、PowerShell 7 及独立 Hyper-V Windows Server 虚拟机。Windows 脚本只在一次性虚拟机中执行，不在宿主机执行。"/>
             <div v-for="(item,index) in commandCases" :key="index" class="grade-item"><div class="card-header"><b>测试点 {{index+1}}</b><el-button type="danger" text @click="removeCommandCase(index)">删除</el-button></div>
               <el-form label-position="top"><el-row :gutter="12">
-                <el-col :span="8"><el-form-item label="命令环境"><el-select v-model="item.shell"><el-option label="Linux Bash" value="BASH"/><el-option label="PowerShell 7" value="POWERSHELL"/></el-select></el-form-item></el-col>
+                <el-col :span="8"><el-form-item label="命令环境"><el-select v-model="item.shell"><el-option label="Linux Bash" value="BASH"/><el-option label="PowerShell 7（Linux）" value="POWERSHELL"/><el-option label="Windows PowerShell（Hyper-V）" value="WINDOWS_POWERSHELL"/></el-select></el-form-item></el-col>
                 <el-col :span="8"><el-form-item label="学生命令期望退出码"><el-input-number v-model="item.expectedExitCode" :min="0" :max="255"/></el-form-item></el-col>
                 <el-col :span="8"><el-form-item label="每阶段时限（秒）"><el-input-number v-model="item.timeoutSeconds" :min="1" :max="15"/></el-form-item></el-col></el-row>
                 <el-form-item label="初始化脚本（每测试点独立目录）"><el-input v-model="item.setupScript" type="textarea" :rows="3"/></el-form-item>
@@ -1064,7 +1064,7 @@ onMounted(()=>{if(token.value)loadMe()})
         </div>
         <div v-else-if="q.type==='COMMAND'" class="program-answer">
           <div class="form-line"><el-button type="primary" @click="submitCommandCode(q)">提交命令并自动评测</el-button><el-tag :type="commandSubmissions[q.id]?.status==='GRADED'?'success':commandSubmissions[q.id]?'warning':'info'">{{commandSubmissions[q.id]?.status || '尚未评测'}}</el-tag></div>
-          <el-input v-model="answers[q.id]" type="textarea" :rows="8" placeholder="输入 Linux Bash 或 PowerShell 7 命令/脚本。每个测试点使用独立临时目录，命令不能访问外网。"/>
+          <el-input v-model="answers[q.id]" type="textarea" :rows="8" placeholder="输入 Linux Bash、PowerShell 7 或 Windows PowerShell 脚本。Windows 测试点在一次性 Hyper-V 虚拟机中执行。"/>
           <div v-if="commandSubmissions[q.id]" class="muted">最近评测：{{commandSubmissions[q.id].passedCases}} / {{commandSubmissions[q.id].totalCases}} 个测试点通过；得分 {{commandSubmissions[q.id].score}} / {{commandSubmissions[q.id].maxScore}}。{{['GRADED','FAILED'].includes(commandSubmissions[q.id].status)?'评测已结束。':'独立运行节点评测中。'}}</div>
         </div>
         <div v-else><el-input v-model="answers[q.id]" type="textarea" :rows="5" placeholder="请输入答案；简答题提交后由教师人工阅卷。"/></div>
