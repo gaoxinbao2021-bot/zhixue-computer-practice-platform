@@ -987,7 +987,7 @@ onMounted(()=>{if(token.value)loadMe()})
                 <el-table-column label="操作" width="100"><template #default="s"><el-button size="small" @click="openPracticeReview(s.row)">查看过程</el-button></template></el-table-column>
               </el-table>
             </el-card>
-            <el-card v-if="selectedPracticeWork" shadow="never" class="form-card"><template #header><b>{{selectedPracticeWork.submission.studentName}} · 过程与成果评价</b></template>
+            <el-card v-if="selectedPracticeWork && selectedPracticeTask" shadow="never" class="form-card"><template #header><b>{{selectedPracticeWork.submission.studentName}} · 过程与成果评价</b></template>
               <div class="section-title">学习过程记录（按时间排序）</div>
               <el-timeline><el-timeline-item v-for="item in selectedPracticeWork.progress" :key="item.id" :timestamp="item.createdAt"><b>{{taskStageLabel(item.stage)}}</b><p>{{item.content}}</p><small v-if="item.evidenceReference" class="muted">佐证材料：{{item.evidenceReference}}</small></el-timeline-item></el-timeline>
               <el-divider/><b>学生提交成果</b><pre class="practice-work">{{selectedPracticeWork.submission.workContent}}</pre>
